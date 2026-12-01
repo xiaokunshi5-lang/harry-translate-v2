@@ -220,6 +220,9 @@ impl OverlayState {
     ) -> OverlaySnapshot {
         let next = apply_resize_delta(ScreenRect::from(self.user_frame), edge, dx, dy, work_area);
         self.user_frame = OverlayFrame::from(next);
+        // Collapsed mode is a browser mini-bar preview. A real native resize
+        // must restore the expanded presentation or the window never changes size.
+        self.mode = OverlayMode::Expanded;
         self.bilingual_base_height = if self.display_mode.is_only_mode() {
             clamp_expanded_size(
                 self.user_frame.width,
@@ -229,9 +232,7 @@ impl OverlayState {
         } else {
             self.user_frame.height
         };
-        if self.mode == OverlayMode::Expanded {
-            self.presentation_frame = self.user_frame;
-        }
+        self.presentation_frame = self.user_frame;
         self.snapshot()
     }
 
@@ -428,10 +429,10 @@ impl OverlayState {
                         .get("locked")
                         .and_then(|v| v.as_bool())
                         .unwrap_or(false);
-                    mode = match geo.get("mode").and_then(|v| v.as_str()) {
-                        Some("collapsed") => OverlayMode::Collapsed,
-                        _ => OverlayMode::Expanded,
-                    };
+                    // Collapsed geometry belongs to the browser mini-bar. The
+                    // native overlay always opens expanded so resize handles can
+                    // change the real window instead of a hidden user frame.
+                    mode = OverlayMode::Expanded;
                 }
                 let locked = parsed
                     .get("is_overlay_locked")

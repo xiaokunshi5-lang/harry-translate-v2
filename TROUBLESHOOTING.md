@@ -230,16 +230,16 @@ ls -l config/glossary.json.lock 2>/dev/null
 
 ## 13. DMG 提示“已损坏”或签名状态不明
 
-当前 R18 发布标签为 `v2.0-r18-ready`，DMG 大小为 `22,222,266` 字节，
+当前 R18.1 发布标签为 `v2.0-r18.1-ready`，DMG 大小为 `22,221,655` 字节，
 SHA-256 为
-`d3f919480afedac359eee8cb26f7848b5bc751cc571da0dd626d71ce96b1efbf`。
+`d63fa4db8e43ab65780f92262c1a54732d3837ba9ddea6871a0febea4fe4000a`。
 如果你下载到的文件大小或哈希不同，先不要继续安装。
 
 先确认不是下载损坏：
 
 ```bash
-shasum -a 256 "$HOME/Downloads/HARRY.Translate_0.2.0_aarch64.dmg"
-hdiutil verify "$HOME/Downloads/HARRY.Translate_0.2.0_aarch64.dmg"
+shasum -a 256 "$HOME/Downloads/HARRY.Translate_0.2.1_aarch64.dmg"
+hdiutil verify "$HOME/Downloads/HARRY.Translate_0.2.1_aarch64.dmg"
 ```
 
 哈希必须与 Release 的 `.sha256` 一致，`hdiutil verify` 必须成功。若两项

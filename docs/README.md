@@ -13,6 +13,10 @@
   AC 追溯和已知边界。
 - [RELEASE_REPORT_R18.md](./RELEASE_REPORT_R18.md)：R18 人工验收结论、
   自动门禁、公开发布资产和剩余边界。
+- [RELEASE_REPORT_R18.1.md](./RELEASE_REPORT_R18.1.md)：R18.1 版本收口、
+  浮窗缩放修复、安装同步和最新发布资产。
+- [fixes/ISSUE-OVERLAY-RESIZE.md](./fixes/ISSUE-OVERLAY-RESIZE.md)：
+  原生悬浮窗口无法调整大小的根因、永久修复与验证证据。
 - [MAC_EXECUTION_PLAN.md](./MAC_EXECUTION_PLAN.md)：Mac-only 实施边界。
 - [../SECURITY.md](../SECURITY.md)：安全与敏感信息处理。
 - [../CONTRIBUTING.md](../CONTRIBUTING.md)：开发、测试和提交要求。

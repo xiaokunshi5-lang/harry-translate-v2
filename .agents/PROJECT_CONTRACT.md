@@ -1,12 +1,12 @@
 ---
 schema_version: 1
-contract_version: 0.5.3
+contract_version: 0.5.4
 contract_status: CONFIRMED
 project_name: "HARRY Translate V2 Mac"
 initialized_at: "2026-11-22"
 confirmed_at: "2026-11-22"
 confirmed_by: "user"
-last_amended_at: "2026-11-24"
+last_amended_at: "2026-12-01"
 project_first_principle: "在最初版的同传目录内交付稳定、可回滚、可逐轮实测的 Apple Silicon Mac 实时同传系统"
 quality_priority_1: "跨机可复现、开箱即用与稳定性"
 quality_priority_2: "极速低延迟出字"
@@ -44,6 +44,7 @@ ui_contract_enabled: true
 | F-18 | R16 已完成自动与人工收口，标签为 `checkpoint-r16-ok` / `7583c4d`。MD/SRT/JSON 用户侧下载/打开尚未开放，用户决定暂不修复并作为已知待办保留 | 用户验收反馈、`ADR-017`、阶段 6 handoff | `[已确认]` | 用户 / 2026-11-24 |
 | F-19 | R17 已由用户授权并完成 AC-19/AC-20 终审压测、合规审计、全量回归和本地出厂构建。长会话压测发现并修复清洗器无界段落状态；`ADR-018` 记录语义差分与有界状态决策 | 用户执行授权、`ADR-018`、`docs/RELEASE_REPORT_v2.0.md` | `[已确认]` | 用户 / 2026-11-24 |
 | F-20 | R18-01 至 R18-04 已全部由用户人工验收通过。收口标签为 `checkpoint-r18-01-ok`、`checkpoint-r18-02-ok`、`checkpoint-r18-03-ok`、`checkpoint-r18-04-ok` 和 `post-fix-R18`；候选提交为 `47c3480`。公开发布使用新标签 `v2.0-r18-ready`，不移动 `v2.0-mac-ready` | 用户全项验收、`ADR-019` 至 `ADR-022`、`docs/RELEASE_REPORT_R18.md` | `[已确认]` | 用户 / 2026-11-24 |
+| F-21 | R18.1 修复原生悬浮窗在历史 collapsed 配置下无法调整大小的问题，应用内部版本升为 `0.2.1`，当前公开发布标签为 `v2.0-r18.1-ready`；正式安装包必须与源码 release 同步 | 用户修复与公开同步指令、`ADR-023`、`docs/RELEASE_REPORT_R18.1.md` | `[已确认]` | 用户 / 2026-12-01 |
 
 ## 1. 第一要义、成功与失败
 
@@ -105,7 +106,7 @@ ui_contract_enabled: true
 
 ## 5. 已知良好基线与禁改清单
 
-- **稳定基线**：`v0.1-v1-baseline-stable` 保留为 V1 回退基线；Phase 4 稳定基线为 `v2.0-p4-stable`（`a8f514f`）；Phase 5 实现基线为 `v2.0-p5-stable`（`b1215d9`）；阶段验收修复由 `checkpoint-r155s-ok` 与 `post-fix-R155S` 单独封存；R16 L1 为 `pre-feature-p6-20261123`（`4b60435`），R16 收口为 `checkpoint-r16-ok`（`7583c4d`）；R18 验收候选为 `47c3480`，收口为 `checkpoint-r18-04-ok` 与 `post-fix-R18`。禁止移动旧阶段标签。
+- **稳定基线**：`v0.1-v1-baseline-stable` 保留为 V1 回退基线；Phase 4 稳定基线为 `v2.0-p4-stable`（`a8f514f`）；Phase 5 实现基线为 `v2.0-p5-stable`（`b1215d9`）；阶段验收修复由 `checkpoint-r155s-ok` 与 `post-fix-R155S` 单独封存；R16 L1 为 `pre-feature-p6-20261123`（`4b60435`），R16 收口为 `checkpoint-r16-ok`（`7583c4d`）；R18 验收候选为 `47c3480`，收口为 `checkpoint-r18-04-ok` 与 `post-fix-R18`；R18.1 浮窗缩放修复公开发布为 `v2.0-r18.1-ready`，公开仓库不依赖私有开发提交号。禁止移动旧阶段和旧发布标签。
 - **当前已知失败 / 待开放**：R16 的 MD/SRT/JSON 用户侧下载或打开尚未正常开放；内部原子保存与格式化代码保留，但不得计入已完成的用户能力。用户已决定 R16 暂不修复，后续必须另行授权。R18 发布包仍是 ad-hoc 签名，带 `com.apple.quarantine` 时可能显示“已损坏”；Developer ID 签名、Apple 公证与干净 Mac 零提示启动尚未获得证书环境验证。Phase 4/5 自动化测试仍必须零失败；真实长时间网络闪断、真实 DashScope 旁路质量、原生总结窗口交互与完整原生 Core Audio Process Tap 不得仅凭 Mock 宣称通过。
 - **已证伪方案 / 禁止重复尝试**：
   1. `CHUNK_SIZE=3200` 的 200ms 切片不得作为 V2 目标。
@@ -189,3 +190,5 @@ ui_contract_enabled: true
 - [x] R16 已收口为 `checkpoint-r16-ok`；MD/SRT/JSON 用户侧导出仍待开放。
 - [x] R17 已由用户授权并完成终审压测、清洗器有界状态修复、合规审计、
   全量回归和本地出厂构建。
+- [x] R18.1 浮窗缩放修复、安装包同步和公开仓库同步已获得用户明确授权；
+  最新内部版本为 `0.2.1`，公开标签为 `v2.0-r18.1-ready`。

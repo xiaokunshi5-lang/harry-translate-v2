@@ -3,19 +3,21 @@
 HARRY Translate 是在 Apple Silicon Mac 上运行的实时同传应用。它把会议或
 视频中的语音转成双语字幕，并提供热词、静默纠错和可选的重点总结。
 
-当前正式版为 **v2.0-r18-ready**，应用内部版本为 **0.2.0**，支持
-macOS 13 及以上。R18-01 至 R18-04 已于 2026-11-24 通过人工验收：
+当前正式版为 **v2.0-r18.1-ready**，应用内部版本为 **0.2.1**，支持
+macOS 13 及以上。R18.1 于 2026-12-01 修复原生悬浮窗在历史
+`collapsed` 配置下无法调整大小的问题，并同步更新了实际安装包。R18-01 至
+R18-04 的既有验收结论保持不变：
 启动时不会自动采音或推流，实时翻译开关会显示真实状态，设置窗口可以随时
 唤回，退出应用会一并停止后台服务。打包脚本支持 Developer ID 签名和
 公证流程，但本次发布的 DMG 仍是 ad-hoc 包，没有经过 Apple 公证。
 
 ## 下载正式版
 
-- [GitHub Release](https://github.com/xiaokunshi5-lang/harry-translate-v2-mac/releases/tag/v2.0-r18-ready)
-- [arm64 DMG 直接下载](https://github.com/xiaokunshi5-lang/harry-translate-v2-mac/releases/download/v2.0-r18-ready/HARRY.Translate_0.2.0_aarch64.dmg)
-- 文件大小：`22,222,266` 字节
+- [GitHub Release](https://github.com/xiaokunshi5-lang/harry-translate-v2-mac/releases/tag/v2.0-r18.1-ready)
+- [arm64 DMG 直接下载](https://github.com/xiaokunshi5-lang/harry-translate-v2-mac/releases/download/v2.0-r18.1-ready/HARRY.Translate_0.2.1_aarch64.dmg)
+- 文件大小：`22,221,655` 字节
 - SHA-256：
-  `d3f919480afedac359eee8cb26f7848b5bc751cc571da0dd626d71ce96b1efbf`
+  `d63fa4db8e43ab65780f92262c1a54732d3837ba9ddea6871a0febea4fe4000a`
 
 双击 DMG，将 `HARRY Translate.app` 拖入「应用程序」，再从「应用程序」
 启动。日常操作见 [USER_GUIDE.md](./USER_GUIDE.md)，完整安装和校验步骤见
@@ -25,14 +27,14 @@ macOS 13 及以上。R18-01 至 R18-04 已于 2026-11-24 通过人工验收：
 
 ```bash
 shasum -a 256 \
-  "$HOME/Downloads/HARRY.Translate_0.2.0_aarch64.dmg"
+  "$HOME/Downloads/HARRY.Translate_0.2.1_aarch64.dmg"
 ```
 
 并可用 macOS 原生工具检查磁盘映像结构：
 
 ```bash
 hdiutil verify \
-  "$HOME/Downloads/HARRY.Translate_0.2.0_aarch64.dmg"
+  "$HOME/Downloads/HARRY.Translate_0.2.1_aarch64.dmg"
 ```
 
 ### 为什么可能提示“已损坏”
@@ -63,7 +65,9 @@ quarantine 说明，不得把它描述成已完成 Developer ID 公证的版本�
 ## 当前状态
 
 - 源码、锁文件、构建脚本、测试和本地部署文档均已纳入仓库。
-- 正式版标签为 `v2.0-r18-ready`，GitHub Release 提供 arm64 `.dmg`。
+- 正式版标签为 `v2.0-r18.1-ready`，GitHub Release 提供 arm64 `.dmg`。
+- R18.1 修复历史 collapsed 配置导致浮窗无法调整大小的问题；安装后显示
+  `0.2.1`，旧 `0.2.0` 安装包不能用于判断本修复是否存在。
 - R18-01 至 R18-04 已于 2026-11-24 完成用户人工验收。
 - 桌面入口使用可关闭、可最小化并可再次唤回的原生设置窗口；冷启动不再
   自动打开系统浏览器。
@@ -322,13 +326,13 @@ done
 默认输出：
 
 ```text
-src-tauri/target/aarch64-apple-darwin/release/bundle/dmg/HARRY Translate_0.2.0_aarch64.dmg
+src-tauri/target/aarch64-apple-darwin/release/bundle/dmg/HARRY Translate_0.2.1_aarch64.dmg
 ```
 
 当前已验证产物 SHA-256：
 
 ```text
-d3f919480afedac359eee8cb26f7848b5bc751cc571da0dd626d71ce96b1efbf
+d63fa4db8e43ab65780f92262c1a54732d3837ba9ddea6871a0febea4fe4000a
 ```
 
 构建产物不入 Git；重新构建后应重新记录哈希。

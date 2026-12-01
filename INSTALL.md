@@ -7,24 +7,24 @@
 
 普通用户不需要安装开发环境，按下面四步即可：
 
-1. 从 [R18 Release](https://github.com/xiaokunshi5-lang/harry-translate-v2-mac/releases/tag/v2.0-r18-ready)
-   下载 `HARRY.Translate_0.2.0_aarch64.dmg`。
+1. 从 [R18.1 Release](https://github.com/xiaokunshi5-lang/harry-translate-v2-mac/releases/tag/v2.0-r18.1-ready)
+   下载 `HARRY.Translate_0.2.1_aarch64.dmg`。
 2. 双击 DMG，将 `HARRY Translate.app` 拖入「应用程序」。
 3. 从「应用程序」启动，在设置页填写自己的 DashScope API Key。
 4. 打开实时翻译开关。未开启时，应用不会采集音频或向云端推流。
 
-[直接下载 DMG](https://github.com/xiaokunshi5-lang/harry-translate-v2-mac/releases/download/v2.0-r18-ready/HARRY.Translate_0.2.0_aarch64.dmg)。
-文件大小为 `22,222,266` 字节，SHA-256：
+[直接下载 DMG](https://github.com/xiaokunshi5-lang/harry-translate-v2-mac/releases/download/v2.0-r18.1-ready/HARRY.Translate_0.2.1_aarch64.dmg)。
+文件大小为 `22,221,655` 字节，SHA-256：
 
 ```text
-d3f919480afedac359eee8cb26f7848b5bc751cc571da0dd626d71ce96b1efbf
+d63fa4db8e43ab65780f92262c1a54732d3837ba9ddea6871a0febea4fe4000a
 ```
 
 校验文件是否与本次验收包一致：
 
 ```bash
 shasum -a 256 \
-  "$HOME/Downloads/HARRY.Translate_0.2.0_aarch64.dmg"
+  "$HOME/Downloads/HARRY.Translate_0.2.1_aarch64.dmg"
 ```
 
 Release 还提供 `.sha256` sidecar，可用：
@@ -32,14 +32,14 @@ Release 还提供 `.sha256` sidecar，可用：
 ```bash
 cd "$HOME/Downloads"
 shasum -a 256 -c \
-  HARRY.Translate_0.2.0_aarch64.dmg.sha256
+  HARRY.Translate_0.2.1_aarch64.dmg.sha256
 ```
 
 检查磁盘映像结构：
 
 ```bash
 hdiutil verify \
-  "$HOME/Downloads/HARRY.Translate_0.2.0_aarch64.dmg"
+  "$HOME/Downloads/HARRY.Translate_0.2.1_aarch64.dmg"
 ```
 
 建议先校验再安装：
@@ -356,7 +356,7 @@ export APPLE_API_ISSUER="ISSUER_UUID"
 产物：
 
 ```text
-src-tauri/target/aarch64-apple-darwin/release/bundle/dmg/HARRY Translate_0.2.0_aarch64.dmg
+src-tauri/target/aarch64-apple-darwin/release/bundle/dmg/HARRY Translate_0.2.1_aarch64.dmg
 ```
 
 检查 Sidecar：
@@ -370,13 +370,13 @@ file \
 
 ```bash
 hdiutil imageinfo \
-  'src-tauri/target/aarch64-apple-darwin/release/bundle/dmg/HARRY Translate_0.2.0_aarch64.dmg'
+  'src-tauri/target/aarch64-apple-darwin/release/bundle/dmg/HARRY Translate_0.2.1_aarch64.dmg'
 ```
 
 当前已验证 SHA-256：
 
 ```text
-d3f919480afedac359eee8cb26f7848b5bc751cc571da0dd626d71ce96b1efbf
+d63fa4db8e43ab65780f92262c1a54732d3837ba9ddea6871a0febea4fe4000a
 ```
 
 若重新构建，哈希可能变化，应重新记录。检查脚本会输出

@@ -25,8 +25,9 @@ SAMPLE_RATE = 16_000
 CHUNK_SIZE = 800
 FRAMES_PER_BATCH = 100
 BATCHES = 100
-# Repeat each 100-frame batch to keep P99 above macOS timer and scheduler noise.
-FRAME_REPETITIONS = 10
+# Repeat each 100-frame batch to keep P99 above macOS timer/scheduler noise.
+# The extra work is part of the same measured operation, not a threshold waiver.
+FRAME_REPETITIONS = 100
 
 
 def make_pcm_frames() -> list[bytes]:

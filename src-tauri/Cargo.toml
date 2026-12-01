@@ -1,6 +1,6 @@
 [package]
 name = "harry-translate-mac"
-version = "0.2.0"
+version = "0.2.1"
 description = "HARRY Translate V2 Apple Silicon Mac real-time translation single-window overlay"
 authors = ["HARRY Translate Contributors"]
 edition = "2021"

@@ -23,11 +23,15 @@ R18-01 through R18-04 were manually accepted by the user on 2026-11-24.
 The code closeout is `post-fix-R18` at candidate `47c3480`; the accepted
 checkpoints are `checkpoint-r18-01-ok`, `checkpoint-r18-02-ok`,
 `checkpoint-r18-03-ok`, and `checkpoint-r18-04-ok`. The public R18 release
-uses `v2.0-r18-ready`; do not move `v2.0-mac-ready`. Read `ADR-019` through
-`ADR-022` before touching startup gating, the realtime switch, native settings
-or window lifecycle, controlled exit, or package signing.
+uses `v2.0-r18-ready`; do not move historical tags. R18.1 is the current
+public release `v2.0-r18.1-ready`, with internal version `0.2.1`. It fixes
+native overlay resizing from legacy collapsed geometry and records the
+release-install synchronization requirement in `ADR-023`. Read `ADR-019`
+through `ADR-023` before touching startup gating, the realtime switch, native
+settings or window lifecycle, controlled exit, overlay geometry, or package
+signing.
 
-The current R18 DMG is ad-hoc signed and not notarized. A quarantined download
+The current R18.1 DMG is ad-hoc signed and not notarized. A quarantined download
 may still show the macOS "damaged" warning. Keep the hash and `hdiutil verify`
 checks, limit quarantine removal to the single HARRY application, and never
 recommend disabling system-wide Gatekeeper. Developer ID signing,
