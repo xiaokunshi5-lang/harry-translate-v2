@@ -151,6 +151,11 @@ jobs:
             -k "not test_v1_key_switcher_still_imports_without_certifi"
       - name: Mock smoke
         run: .venv-v2\Scripts\python.exe scripts/smoke_e2e.py --mock
+      - name: Build Windows sidecar resource
+        shell: pwsh
+        run: |
+          $env:PYTHONUTF8 = "1"
+          .venv-v2\Scripts\python.exe scripts\build_sidecar.py --target x86_64-pc-windows-msvc
       - name: Rust tests and build
         run: |
           cargo test --manifest-path src-tauri/Cargo.toml
