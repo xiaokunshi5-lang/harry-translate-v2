@@ -196,10 +196,13 @@ jobs:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
       - name: Public sanitization
         run: |
-          RANGE="${{ github.event.before }}..${{ github.sha }}"
-          if [ -z "${{ github.event.before }}" ] || [ "${{ github.event.before }}" = "0000000000000000000000000000000000000000" ]; then
-            RANGE="HEAD~1..HEAD"
+          BASE="${{ github.event.before }}"
+          if [ -z "$BASE" ] || [ "$BASE" = "0000000000000000000000000000000000000000" ]; then
+            BASE="HEAD~1"
           fi
-          python scripts/release/check_public_sanitization.py --range "$RANGE"
+          if ! git rev-parse --verify "${BASE}^{commit}" >/dev/null 2>&1; then
+            BASE="HEAD~1"
+          fi
+          python scripts/release/check_public_sanitization.py --range "${BASE}..${{ github.sha }}"
       - name: Markdown links
         run: bash tests/check_markdown_links.sh
