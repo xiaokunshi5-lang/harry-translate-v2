@@ -3,9 +3,6 @@
 from __future__ import annotations
 
 import json
-import os
-import sys
-import tempfile
 import threading
 import time
 from collections.abc import Iterable
@@ -14,6 +11,7 @@ from pathlib import Path
 from typing import Any
 
 from app.glossary.engine import GlossaryEngine, normalize_bucket_and_lang
+from app.platform_io import atomic_write_text, locked_file, read_text_utf8
 
 CATEGORIES = (
     "asr_fixes",
@@ -36,34 +34,6 @@ LOCK_RETRY_DELAYS: tuple[float, ...] = (0.02, 0.04, 0.08, 0.16, 0.32)
 
 class GlossaryPersistError(RuntimeError):
     """Raised when atomic persistence to `config/glossary.json` fails."""
-
-
-def _acquire_file_lock(fd: int) -> None:
-    """Acquire an exclusive advisory/byte-range lock with lazy OS imports."""
-
-    if sys.platform == "win32":
-        import msvcrt
-
-        os.lseek(fd, 0, os.SEEK_SET)
-        msvcrt.locking(fd, msvcrt.LK_LOCK, 1)
-    else:
-        import fcntl
-
-        fcntl.flock(fd, fcntl.LOCK_EX)
-
-
-def _release_file_lock(fd: int) -> None:
-    """Release an exclusive file lock with lazy OS imports."""
-
-    if sys.platform == "win32":
-        import msvcrt
-
-        os.lseek(fd, 0, os.SEEK_SET)
-        msvcrt.locking(fd, msvcrt.LK_UNLCK, 1)
-    else:
-        import fcntl
-
-        fcntl.flock(fd, fcntl.LOCK_UN)
 
 
 @dataclass(frozen=True, slots=True)
@@ -181,8 +151,7 @@ class GlossaryStore:
 
     @staticmethod
     def _read_json(path: Path) -> dict[str, Any]:
-        with path.open("r", encoding="utf-8") as handle:
-            data = json.load(handle)
+        data = json.loads(read_text_utf8(path))
         if not isinstance(data, dict):
             raise ValueError("glossary_json_object_required")
         return data
@@ -821,53 +790,17 @@ class GlossaryStore:
     def _persist_to_disk_locked(self, data: dict[str, Any]) -> None:
         self._config_path.parent.mkdir(parents=True, exist_ok=True)
         lock_path = self._config_path.with_name(f"{self._config_path.name}.lock")
-        lock_fd = os.open(lock_path, os.O_CREAT | os.O_RDWR, 0o600)
-        temp_name = ""
+        content = json.dumps(data, ensure_ascii=False, indent=2) + "\n"
         try:
-            if os.fstat(lock_fd).st_size == 0:
-                os.write(lock_fd, b"\0")
-            _acquire_file_lock(lock_fd)
-            try:
-                with tempfile.NamedTemporaryFile(
-                    mode="w",
-                    encoding="utf-8",
-                    newline="\n",
-                    dir=self._config_path.parent,
+            with locked_file(lock_path, mode=0o600):
+                atomic_write_text(
+                    self._config_path,
+                    content,
+                    mode=0o600,
                     prefix=".glossary_",
                     suffix=".tmp",
-                    delete=False,
-                ) as handle:
-                    temp_name = handle.name
-                    json.dump(data, handle, ensure_ascii=False, indent=2)
-                    handle.write("\n")
-                    handle.flush()
-                    os.fsync(handle.fileno())
-
-                last_error: BaseException | None = None
-                total_attempts = 1 + len(self._retry_delays)
-                for attempt in range(total_attempts):
-                    try:
-                        os.replace(temp_name, self._config_path)
-                        temp_name = ""
-                        last_error = None
-                        break
-                    except (PermissionError, OSError) as error:
-                        last_error = error
-                        if attempt < len(self._retry_delays):
-                            time.sleep(self._retry_delays[attempt])
-                if last_error is not None:
-                    raise GlossaryPersistError(
-                        f"glossary_persist_failed: {last_error}"
-                    ) from last_error
-            finally:
-                _release_file_lock(lock_fd)
-        finally:
-            if temp_name:
-                try:
-                    Path(temp_name).unlink(missing_ok=True)
-                except OSError:
-                    pass
-            try:
-                os.close(lock_fd)
-            except OSError:
-                pass
+                    fsync_dir=True,
+                    retry_delays=self._retry_delays,
+                )
+        except OSError as error:
+            raise GlossaryPersistError(f"glossary_persist_failed: {error}") from error

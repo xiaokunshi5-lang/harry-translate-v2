@@ -149,6 +149,16 @@ print_signing_plan
 
 SIDECAR_BIN="$ROOT_DIR/src-tauri/binaries/harry-sidecar-aarch64-apple-darwin"
 
+# The sidecar embeds frontend/dist when it exists, so the frontend bundle must
+# be built before PyInstaller runs. A clean checkout has no dist directory.
+echo ">> Verifying frontend production bundle..."
+if [[ "$DRY_RUN" == "1" ]]; then
+  echo "DRY_RUN: would run npm --prefix frontend run typecheck && npm --prefix frontend run build"
+else
+  npm --prefix "$ROOT_DIR/frontend" run typecheck
+  npm --prefix "$ROOT_DIR/frontend" run build
+fi
+
 if [[ "$DRY_RUN" != "1" ]]; then
   if [[ -e "$SIDECAR_BIN" ]]; then
     SIDECAR_ANCHOR_EXISTED=1
@@ -185,9 +195,7 @@ if [[ "$DRY_RUN" != "1" ]]; then
   fi
 fi
 
-echo ">> Verifying frontend production bundle..."
 if [[ "$DRY_RUN" == "1" ]]; then
-  echo "DRY_RUN: would run npm --prefix frontend run typecheck && npm --prefix frontend run build"
   echo "DRY_RUN: would run the selected Python build environment scripts/build_sidecar.py"
   if [[ -n "$SIGNING_IDENTITY" ]]; then
     echo "DRY_RUN: would sign the inner sidecar with --options runtime --timestamp --entitlements"
@@ -198,9 +206,6 @@ if [[ "$DRY_RUN" == "1" ]]; then
   fi
   exit 0
 fi
-
-npm --prefix "$ROOT_DIR/frontend" run typecheck
-npm --prefix "$ROOT_DIR/frontend" run build
 
 if ! command -v cargo >/dev/null 2>&1; then
   echo "ERROR: cargo toolchain not found." >&2

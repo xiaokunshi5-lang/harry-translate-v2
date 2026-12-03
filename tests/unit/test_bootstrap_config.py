@@ -116,6 +116,28 @@ class ConfigStoreTests(unittest.TestCase):
         self.assertEqual(env_path.read_text(encoding="utf-8"), original)
         self.assertEqual(stat.S_IMODE(env_path.stat().st_mode), 0o600)
 
+    def test_utf8_bom_env_and_settings_are_loaded_and_rewritten_without_bom(self) -> None:
+        bom = b"\xef\xbb\xbf"
+        env_path = self.root / ".env"
+        original_key = "bom-original-key"
+        env_path.write_bytes(
+            bom
+            + f"DASHSCOPE_API_KEY={original_key}\nWORKSPACE_ID=space-bom\n".encode("utf-8")
+        )
+        settings_path = self.root / "config" / "user_settings.json"
+        settings_path.write_bytes(
+            bom + json.dumps({"target_lang": "en"}).encode("utf-8")
+        )
+
+        store = ConfigStore(self.root)
+        self.assertEqual(store.get_api_key(), original_key)
+        self.assertEqual(store.load_settings()["target_lang"], "en")
+
+        updated_key = "bom-updated-key"
+        store.set_api_key(updated_key)
+        self.assertEqual(store.get_api_key(), updated_key)
+        self.assertFalse(env_path.read_bytes().startswith(bom))
+
     def test_known_placeholders_and_control_characters_are_rejected(self) -> None:
         for value in [
             "",

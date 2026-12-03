@@ -6,6 +6,7 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import platform
 import queue
 import re
 import subprocess
@@ -17,8 +18,11 @@ import urllib.request
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
+MAC_TARGET_TRIPLE = "aarch64-apple-darwin"
+WIN_TARGET_TRIPLE = "x86_64-pc-windows-msvc"
+DEFAULT_TARGET = WIN_TARGET_TRIPLE if platform.system() == "Windows" else MAC_TARGET_TRIPLE
 RELEASE_BUNDLE_ROOT = (
-    ROOT / "src-tauri" / "target" / "aarch64-apple-darwin" / "release" / "bundle"
+    ROOT / "src-tauri" / "target" / MAC_TARGET_TRIPLE / "release" / "bundle"
 )
 
 
@@ -143,9 +147,9 @@ def inspect_signature(
     }
 
 
-def check_static() -> list[str]:
+def check_static(target: str = DEFAULT_TARGET) -> list[str]:
     result = subprocess.run(
-        [sys.executable, str(ROOT / "scripts" / "build_sidecar.py"), "--check"],
+        [sys.executable, str(ROOT / "scripts" / "build_sidecar.py"), "--target", target, "--check"],
         cwd=ROOT,
         capture_output=True,
         text=True,
@@ -153,11 +157,18 @@ def check_static() -> list[str]:
     )
     if result.returncode != 0:
         return [result.stderr.strip() or "build_sidecar --check failed"]
-    config_path = ROOT / "src-tauri" / "tauri.macos.conf.json"
-    config = json.loads(config_path.read_text(encoding="utf-8"))
     errors: list[str] = []
-    if config.get("bundle", {}).get("targets") != ["dmg", "app"]:
-        errors.append("Tauri bundle targets must be dmg and app")
+    if target == WIN_TARGET_TRIPLE:
+        config_path = ROOT / "src-tauri" / "tauri.windows.conf.json"
+        config = json.loads(config_path.read_text(encoding="utf-8-sig"))
+        targets = config.get("bundle", {}).get("targets", [])
+        if "nsis" not in targets:
+            errors.append("Windows Tauri bundle targets must include nsis")
+    else:
+        config_path = ROOT / "src-tauri" / "tauri.macos.conf.json"
+        config = json.loads(config_path.read_text(encoding="utf-8-sig"))
+        if config.get("bundle", {}).get("targets") != ["dmg", "app"]:
+            errors.append("Tauri bundle targets must be dmg and app")
     return errors
 
 
@@ -272,11 +283,16 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--check", action="store_true")
     parser.add_argument("--lifecycle", action="store_true")
+    parser.add_argument(
+        "--target",
+        choices=(MAC_TARGET_TRIPLE, WIN_TARGET_TRIPLE),
+        default=DEFAULT_TARGET,
+    )
     parser.add_argument("--binary", type=Path)
     parser.add_argument("--app", type=Path)
     parser.add_argument("--dmg", type=Path)
     args = parser.parse_args(argv)
-    errors = check_static()
+    errors = check_static(args.target)
     for label, path in (("app", args.app), ("dmg", args.dmg), ("binary", args.binary)):
         if path is not None and not path.exists():
             errors.append(f"requested {label} artifact does not exist: {path}")
@@ -284,19 +300,38 @@ def main(argv: list[str] | None = None) -> int:
         for error in errors:
             print(f"ERROR: {error}", file=sys.stderr)
         return 1
-    app = args.app or find_release_artifact(RELEASE_BUNDLE_ROOT / "macos", ".app")
-    dmg = args.dmg or find_release_artifact(RELEASE_BUNDLE_ROOT / "dmg", ".dmg")
-    binary = args.binary
-    if binary is None and app is None and dmg is None:
-        candidate = (
-            ROOT
-            / "src-tauri"
-            / "binaries"
-            / "harry-sidecar-aarch64-apple-darwin"
+    if args.target == MAC_TARGET_TRIPLE:
+        app = args.app or find_release_artifact(RELEASE_BUNDLE_ROOT / "macos", ".app")
+        dmg = args.dmg or find_release_artifact(RELEASE_BUNDLE_ROOT / "dmg", ".dmg")
+        binary = args.binary
+        if binary is None and app is None and dmg is None:
+            candidate = (
+                ROOT
+                / "src-tauri"
+                / "binaries"
+                / "harry-sidecar-aarch64-apple-darwin"
+            )
+            binary = candidate if candidate.exists() else None
+        signature = inspect_signature(app=app, dmg=dmg, binary=binary)
+        print(f"PACKAGE-SIGNING {json.dumps(signature, ensure_ascii=False)}")
+    else:
+        win_bundle_root = ROOT / "src-tauri" / "target" / WIN_TARGET_TRIPLE / "release" / "bundle"
+        installer = args.app or find_release_artifact(win_bundle_root / "nsis", ".exe")
+        binary = args.binary or (
+            ROOT / "src-tauri" / "binaries" / "harry-sidecar-x86_64-pc-windows-msvc.exe"
         )
-        binary = candidate if candidate.exists() else None
-    signature = inspect_signature(app=app, dmg=dmg, binary=binary)
-    print(f"PACKAGE-SIGNING {json.dumps(signature, ensure_ascii=False)}")
+        print(
+            "PACKAGE-SIGNING "
+            + json.dumps(
+                {
+                    "signature_mode": "windows_unverified_local",
+                    "target": WIN_TARGET_TRIPLE,
+                    "installer_present": bool(installer and installer.exists()),
+                    "sidecar_present": bool(binary and binary.exists()),
+                },
+                ensure_ascii=False,
+            )
+        )
     print("PACKAGE-CHECK PASS")
     if args.check and not args.lifecycle:
         return 0

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import importlib
 import os
+import sys
 from abc import ABC, abstractmethod
 from dataclasses import dataclass
 from typing import Any, Callable
@@ -18,6 +19,9 @@ LOOPBACK_KEYWORDS = (
     "soundflower",
     "stereo mix",
     "立体声混音",
+    "vb-audio",
+    "cable output",
+    "voicemeeter",
     "virtual",
     "wave out",
     "what u hear",
@@ -26,6 +30,22 @@ LOOPBACK_KEYWORDS = (
 MAC_PRIVACY_HINT = (
     "打开“系统设置 > 隐私与安全性 > 麦克风”，允许启动器访问麦克风后重试。"
 )
+WIN_PRIVACY_HINT = (
+    "打开 Windows“设置 > 隐私和安全性 > 麦克风”（ms-settings:privacy-microphone），"
+    "允许桌面应用访问麦克风后重试。"
+)
+
+
+def _privacy_hint() -> str:
+    return WIN_PRIVACY_HINT if sys.platform == "win32" else MAC_PRIVACY_HINT
+
+
+def _permission_denied_message() -> str:
+    return (
+        "Windows 拒绝了麦克风访问"
+        if sys.platform == "win32"
+        else "macOS 拒绝了麦克风访问"
+    )
 
 
 @dataclass(frozen=True, slots=True)
@@ -84,18 +104,18 @@ def _wrap_backend_error(
         hint = "执行 uv sync --frozen 安装锁定依赖后重试。"
     elif any(token in normalized for token in ("permission", "denied", "not allowed")):
         code = "mic_permission_denied"
-        message = "macOS 拒绝了麦克风访问"
-        hint = MAC_PRIVACY_HINT
+        message = _permission_denied_message()
+        hint = _privacy_hint()
     elif device is not None and any(
         token in normalized for token in ("invalid", "device", "sample rate", "channel")
     ):
         code = "invalid_audio_device"
         message = f"无法打开音频设备 {device}: {raw_message}"
-        hint = MAC_PRIVACY_HINT
+        hint = _privacy_hint()
     else:
         code = "audio_stream_error"
         message = f"{backend_name} 音频流失败: {raw_message}"
-        hint = MAC_PRIVACY_HINT
+        hint = _privacy_hint()
     return AudioDeviceError(code, message, hint)
 
 
@@ -161,24 +181,51 @@ class SoundDeviceBackend(AudioCaptureBackend):
         module = self._load_module()
         try:
             raw_devices = module.query_devices()
-            devices: list[AudioDeviceInfo] = []
+            wasapi_indices: set[int] = set()
+            if sys.platform == "win32":
+                query_hostapis = getattr(module, "query_hostapis", None)
+                if callable(query_hostapis):
+                    try:
+                        for api_idx, hostapi in enumerate(query_hostapis()):
+                            if "wasapi" in str(hostapi.get("name", "")).casefold():
+                                wasapi_indices.add(api_idx)
+                    except Exception:
+                        wasapi_indices.clear()
+
+            candidates: list[tuple[bool, AudioDeviceInfo]] = []
+            wasapi_names: set[str] = set()
             for index, raw_device in enumerate(raw_devices):
                 channels = int(raw_device.get("max_input_channels", 0))
                 if channels <= 0:
                     continue
                 name = str(raw_device.get("name", f"Input {index}"))
-                devices.append(
-                    AudioDeviceInfo(
-                        index=index,
-                        name=name,
-                        max_input_channels=channels,
-                        default_samplerate=float(
-                            raw_device.get("default_samplerate", SAMPLE_RATE)
+                is_wasapi = (
+                    bool(wasapi_indices)
+                    and raw_device.get("hostapi") in wasapi_indices
+                )
+                if is_wasapi:
+                    wasapi_names.add(name.casefold())
+                candidates.append(
+                    (
+                        is_wasapi,
+                        AudioDeviceInfo(
+                            index=index,
+                            name=name,
+                            max_input_channels=channels,
+                            default_samplerate=float(
+                                raw_device.get("default_samplerate", SAMPLE_RATE)
+                            ),
+                            is_loopback=is_loopback_device_name(name),
                         ),
-                        is_loopback=is_loopback_device_name(name),
                     )
                 )
-            return devices
+            if not wasapi_names:
+                return [device for _is_wasapi, device in candidates]
+            return [
+                device
+                for is_wasapi, device in candidates
+                if is_wasapi or device.name.casefold() not in wasapi_names
+            ]
         except AudioDeviceError:
             raise
         except Exception as error:

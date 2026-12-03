@@ -7,11 +7,12 @@ import json
 import logging
 import os
 import re
-import tempfile
 import threading
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
+
+from app.platform_io import atomic_write_text, chmod_if_posix, read_text_utf8
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
 LOGGER = logging.getLogger(__name__)
@@ -98,31 +99,7 @@ def _strip_env_value(value: str) -> str:
 
 
 def _atomic_write_text(path: Path, content: str, mode: int = 0o600) -> None:
-    path.parent.mkdir(parents=True, exist_ok=True)
-    temp_name = ""
-    try:
-        with tempfile.NamedTemporaryFile(
-            mode="w",
-            encoding="utf-8",
-            newline="\n",
-            dir=path.parent,
-            prefix=f".{path.name}.",
-            suffix=".tmp",
-            delete=False,
-        ) as handle:
-            temp_name = handle.name
-            handle.write(content)
-            handle.flush()
-            os.fsync(handle.fileno())
-        os.chmod(temp_name, mode)
-        os.replace(temp_name, path)
-        os.chmod(path, mode)
-    finally:
-        if temp_name:
-            try:
-                Path(temp_name).unlink(missing_ok=True)
-            except OSError:
-                pass
+    atomic_write_text(path, content, mode=mode)
 
 
 def _deep_merge(base: dict[str, Any], patch: dict[str, Any]) -> dict[str, Any]:
@@ -205,10 +182,10 @@ class ConfigStore:
     def ensure_env_file(self) -> bool:
         with self._lock:
             if self.env_path.exists():
-                os.chmod(self.env_path, 0o600)
+                chmod_if_posix(self.env_path, 0o600)
                 return False
             if self.env_example_path.is_file():
-                content = self.env_example_path.read_text(encoding="utf-8")
+                content = read_text_utf8(self.env_example_path)
             else:
                 content = (
                     "DASHSCOPE_API_KEY=sk-your-dashscope-api-key-here\n"
@@ -223,7 +200,7 @@ class ConfigStore:
             if not self.env_path.is_file():
                 return {}
             values: dict[str, str] = {}
-            for line in self.env_path.read_text(encoding="utf-8").splitlines():
+            for line in read_text_utf8(self.env_path).splitlines():
                 match = ENV_KEY_PATTERN.match(line)
                 if match:
                     values[match.group(1)] = _strip_env_value(match.group(2))
@@ -248,7 +225,7 @@ class ConfigStore:
 
         with self._lock:
             self.ensure_env_file()
-            lines = self.env_path.read_text(encoding="utf-8").splitlines()
+            lines = read_text_utf8(self.env_path).splitlines()
             replacement = f"{key}={value}"
             output: list[str] = []
             replaced = False
@@ -294,7 +271,7 @@ class ConfigStore:
                     self.save_settings(settings)
                 return settings
             try:
-                loaded = json.loads(self.settings_path.read_text(encoding="utf-8"))
+                loaded = json.loads(read_text_utf8(self.settings_path))
             except (OSError, UnicodeError, json.JSONDecodeError):
                 LOGGER.warning("settings file is unreadable; using defaults: %s", self.settings_path)
                 try:
@@ -303,7 +280,11 @@ class ConfigStore:
                     backup_path = self.settings_path.with_name(
                         f"user_settings.corrupt-{timestamp}.json"
                     )
-                    _atomic_write_text(backup_path, raw.decode("utf-8", errors="replace"), 0o600)
+                    _atomic_write_text(
+                        backup_path,
+                        raw.decode("utf-8-sig", errors="replace"),
+                        0o600,
+                    )
                 except OSError:
                     LOGGER.exception("failed to back up unreadable settings")
                 settings = copy.deepcopy(DEFAULT_SETTINGS)

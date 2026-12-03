@@ -5,26 +5,24 @@ from __future__ import annotations
 import argparse
 import asyncio
 import atexit
-import fcntl
 import hashlib
 import json
 import os
+import shutil
 import signal
 import socket
 import ssl
 import subprocess
 import sys
-import tempfile
 import threading
 import time
+import urllib.request
 import uuid
-import shutil
 from contextlib import asynccontextmanager, contextmanager
 from dataclasses import asdict
 from pathlib import Path
 from typing import Any
 from urllib.parse import urlparse
-import urllib.request
 
 import certifi
 import uvicorn
@@ -47,6 +45,13 @@ from app.engines import (
     resolve_ws_url,
 )
 from app.glossary import GlossaryPersistError, GlossaryStore, QUERY_CATEGORIES
+from app.platform_io import (
+    atomic_write_text,
+    is_pid_alive,
+    locked_file,
+    read_text_utf8,
+    unlink_with_retry,
+)
 from app.session_manager import (
     SUPPORTED_CHANNELS,
     SessionController,
@@ -55,8 +60,33 @@ from app.session_manager import (
 from app.transcript_exporter import SessionPersistenceManager
 
 SOURCE_ROOT = Path(__file__).resolve().parent.parent
-PROJECT_ROOT = SOURCE_ROOT
 BUNDLE_ROOT = Path(getattr(sys, "_MEIPASS", SOURCE_ROOT))
+
+
+def resolve_default_project_root() -> Path:
+    """Resolve a writable project/app-data root across source and frozen modes."""
+
+    if not getattr(sys, "frozen", False):
+        return SOURCE_ROOT
+    override = (os.environ.get("HARRY_PROJECT_ROOT") or "").strip()
+    if override:
+        return Path(override).expanduser().resolve()
+    exe_dir = Path(sys.executable).resolve().parent
+    if (exe_dir / ".harry-portable").exists():
+        return exe_dir
+    if sys.platform == "win32":
+        base = (
+            os.environ.get("LOCALAPPDATA")
+            or os.environ.get("APPDATA")
+            or str(Path.home() / "AppData" / "Local")
+        )
+        return (Path(base) / "HARRY Translate").resolve()
+    if sys.platform == "darwin":
+        return (Path.home() / "Library" / "Application Support" / "HARRY Translate").resolve()
+    return (Path.home() / ".local" / "share" / "harry-translate").resolve()
+
+
+PROJECT_ROOT = resolve_default_project_root()
 DEFAULT_RUNTIME_PORT_FILE = PROJECT_ROOT / ".agents" / "runtime_port"
 SERVICE_ID = "harry-translate-v2"
 OVERLAY_CONTROL_HOST = "127.0.0.1"
@@ -66,6 +96,12 @@ OVERLAY_BINARY_CANDIDATES = (
     "src-tauri/target/release/harry-translate-mac",
     "src-tauri/target/release/bundle/macos/HARRY Translate.app/Contents/MacOS/harry-translate-mac",
     "dist/HARRY Translate.app/Contents/MacOS/harry-translate-mac",
+    "src-tauri/target/debug/harry-translate-mac.exe",
+    "src-tauri/target/release/harry-translate-mac.exe",
+    "src-tauri/target/debug/HARRY Translate.exe",
+    "src-tauri/target/release/HARRY Translate.exe",
+    "HARRY Translate.exe",
+    "harry-translate-mac.exe",
 )
 
 
@@ -135,48 +171,38 @@ def bind_server_socket(
         preferred_port,
         min(65_536, preferred_port + max_scan),
     )
+    last_error: OSError | None = None
     for port in candidate_ports:
         candidate = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
         try:
+            if sys.platform == "win32" and hasattr(socket, "SO_EXCLUSIVEADDRUSE"):
+                candidate.setsockopt(socket.SOL_SOCKET, socket.SO_EXCLUSIVEADDRUSE, 1)
             candidate.bind((host, port))
             return candidate
-        except OSError:
+        except OSError as error:
+            last_error = error
             candidate.close()
-    raise PortBindingError(
-        f"无法绑定 {host}:{preferred_port}"
+    range_label = (
+        f"{host}:{preferred_port}"
         + ("" if preferred_port == 0 else f"..{preferred_port + max_scan - 1}")
     )
+    hint = ""
+    if sys.platform == "win32" and last_error is not None:
+        winerror = getattr(last_error, "winerror", None)
+        if winerror == 10013 or isinstance(last_error, PermissionError):
+            hint = "（WinError 10013: 端口可能位于 Hyper-V/WinNAT 排除范围，可改用 --port 0 或检查 netsh interface ipv4 show excludedportrange protocol=tcp）"
+        elif winerror == 10048:
+            hint = "（WinError 10048: 目标端口范围均已被占用）"
+    raise PortBindingError(f"无法绑定 {range_label}{hint}")
 
 
 def write_runtime_port(path: Path, port: int) -> None:
-    path.parent.mkdir(parents=True, exist_ok=True)
-    temp_name = ""
-    try:
-        with tempfile.NamedTemporaryFile(
-            mode="w",
-            encoding="utf-8",
-            dir=path.parent,
-            prefix=f".{path.name}.",
-            suffix=".tmp",
-            delete=False,
-        ) as handle:
-            temp_name = handle.name
-            handle.write(f"{port}\n")
-            handle.flush()
-            os.fsync(handle.fileno())
-        os.chmod(temp_name, 0o600)
-        os.replace(temp_name, path)
-    finally:
-        if temp_name:
-            try:
-                Path(temp_name).unlink(missing_ok=True)
-            except OSError:
-                pass
+    atomic_write_text(path, f"{port}\n", mode=0o600)
 
 
 def read_runtime_state(path: Path) -> dict[str, Any]:
     try:
-        payload = json.loads(path.read_text(encoding="utf-8"))
+        payload = json.loads(read_text_utf8(path))
     except (OSError, UnicodeError, json.JSONDecodeError):
         return {}
     return payload if isinstance(payload, dict) else {}
@@ -186,18 +212,9 @@ def read_runtime_state(path: Path) -> dict[str, Any]:
 def runtime_state_file_lock(path: Path) -> Any:
     """Serialize runtime-state ownership checks across Sidecar processes."""
 
-    path.parent.mkdir(parents=True, exist_ok=True)
     lock_path = path.with_name(f"{path.name}.lock")
-    with lock_path.open("a+", encoding="utf-8") as lock_handle:
-        try:
-            os.chmod(lock_path, 0o600)
-        except OSError:
-            pass
-        fcntl.flock(lock_handle.fileno(), fcntl.LOCK_EX)
-        try:
-            yield
-        finally:
-            fcntl.flock(lock_handle.fileno(), fcntl.LOCK_UN)
+    with locked_file(lock_path, mode=0o600):
+        yield
 
 
 def _runtime_state_pid(state: dict[str, Any]) -> int | None:
@@ -215,17 +232,7 @@ def _runtime_state_port(state: dict[str, Any]) -> int | None:
 
 
 def _pid_is_alive(pid: int | None) -> bool:
-    if pid is None or pid <= 0:
-        return False
-    try:
-        os.kill(pid, 0)
-    except ProcessLookupError:
-        return False
-    except PermissionError:
-        return True
-    except OSError:
-        return False
-    return True
+    return is_pid_alive(pid)
 
 
 def _runtime_state_matches(
@@ -243,29 +250,8 @@ def _runtime_state_matches(
 
 
 def _write_runtime_state_unlocked(path: Path, payload: dict[str, Any]) -> None:
-    temp_name = ""
-    try:
-        with tempfile.NamedTemporaryFile(
-            mode="w",
-            encoding="utf-8",
-            dir=path.parent,
-            prefix=f".{path.name}.",
-            suffix=".tmp",
-            delete=False,
-        ) as handle:
-            temp_name = handle.name
-            json.dump(payload, handle, ensure_ascii=False, separators=(",", ":"))
-            handle.write("\n")
-            handle.flush()
-            os.fsync(handle.fileno())
-        os.chmod(temp_name, 0o600)
-        os.replace(temp_name, path)
-    finally:
-        if temp_name:
-            try:
-                Path(temp_name).unlink(missing_ok=True)
-            except OSError:
-                pass
+    content = json.dumps(payload, ensure_ascii=False, separators=(",", ":")) + "\n"
+    atomic_write_text(path, content, mode=0o600)
 
 
 def write_runtime_state(
@@ -337,7 +323,7 @@ def clear_runtime_state(
         ):
             return False
         try:
-            path.unlink(missing_ok=True)
+            unlink_with_retry(path)
         except OSError:
             return False
     return True
@@ -348,10 +334,10 @@ def clear_runtime_port(path: Path, expected_port: int | None = None) -> None:
         if not path.is_file():
             return
         if expected_port is not None:
-            current = path.read_text(encoding="utf-8").strip()
+            current = read_text_utf8(path).strip()
             if current != str(expected_port):
                 return
-        path.unlink(missing_ok=True)
+        unlink_with_retry(path)
     except OSError:
         pass
 
@@ -413,6 +399,8 @@ def overlay_binary_path(project_root: Path) -> Path | None:
     for relative in OVERLAY_BINARY_CANDIDATES:
         candidate = (root / relative).resolve()
         if not candidate.is_relative_to(root):
+            continue
+        if sys.platform == "win32" and candidate.suffix.lower() != ".exe":
             continue
         if candidate.is_file() and os.access(candidate, os.X_OK):
             return candidate
@@ -609,10 +597,16 @@ def _health_audio() -> tuple[str, list[dict[str, Any]], dict[str, str] | None]:
     except AudioDeviceError as error:
         return "unavailable", [], error.as_dict()
     except Exception as error:
+        hint = (
+            "请在 Windows“设置 > 隐私和安全性 > 麦克风”（ms-settings:privacy-microphone）"
+            "允许桌面应用访问麦克风，并检查音频设备后重试。"
+            if sys.platform == "win32"
+            else "检查 macOS 麦克风权限与音频设备后重试。"
+        )
         return "unavailable", [], {
             "code": "audio_probe_failed",
             "message": str(error),
-            "hint": "检查 macOS 麦克风权限与音频设备后重试。",
+            "hint": hint,
         }
     finally:
         if backend is not None:
@@ -641,12 +635,11 @@ def _bootstrap_runtime_assets(root: Path) -> None:
             "terms_en_to_zh": {},
             "_enabled_packs": ["00_base_emergency", "01_curated_everyday"],
         }
-        temp_path = config_path.with_name(f".{config_path.name}.bootstrap.tmp")
-        temp_path.write_text(
+        atomic_write_text(
+            config_path,
             json.dumps(payload, ensure_ascii=False, indent=2) + "\n",
-            encoding="utf-8",
+            mode=0o600,
         )
-        os.replace(temp_path, config_path)
 
 
 def create_app(
@@ -1024,6 +1017,7 @@ def create_app(
         return {
             "status": "ok",
             "service": SERVICE_ID,
+            "platform": sys.platform,
             "pid": os.getpid(),
             "instance_token": getattr(application.state, "instance_token", None) or "",
             "project_root": str(root),
@@ -1253,14 +1247,23 @@ def create_app(
             if instance_token:
                 environment["HARRY_INSTANCE_TOKEN"] = str(instance_token)
             environment["HARRY_NO_OPEN_SETTINGS"] = "1"
+            popen_kwargs: dict[str, Any] = {
+                "cwd": str(root),
+                "env": environment,
+                "stdin": subprocess.DEVNULL,
+                "stdout": subprocess.DEVNULL,
+                "stderr": subprocess.DEVNULL,
+            }
+            if sys.platform == "win32":
+                popen_kwargs["creationflags"] = getattr(
+                    subprocess,
+                    "CREATE_NO_WINDOW",
+                    0x08000000,
+                )
             try:
                 process = subprocess.Popen(
                     [str(overlay_path)],
-                    cwd=str(root),
-                    env=environment,
-                    stdin=subprocess.DEVNULL,
-                    stdout=subprocess.DEVNULL,
-                    stderr=subprocess.DEVNULL,
+                    **popen_kwargs,
                 )
             except OSError:
                 await _stop_main_realtime("overlay_launch_failed")
@@ -1365,6 +1368,7 @@ def create_app(
         probe = probe_system_audio()
         return {
             "backend": probe.backend,
+            "platform": probe.platform or sys.platform,
             "status": probe.status,
             "loopback_available": probe.loopback_available,
             "loopback_devices": probe.loopback_devices,
@@ -2237,7 +2241,11 @@ async def run_server(arguments: argparse.Namespace) -> int:
                 return 1
             await asyncio.sleep(0.01)
         if threading.current_thread() is threading.main_thread():
-            for signal_name in (signal.SIGINT, signal.SIGTERM):
+            signals_to_handle: list[signal.Signals] = [signal.SIGINT, signal.SIGTERM]
+            sigbreak = getattr(signal, "SIGBREAK", None)
+            if sigbreak is not None:
+                signals_to_handle.append(sigbreak)
+            for signal_name in signals_to_handle:
                 previous_signal_handlers[signal_name] = signal.getsignal(signal_name)
                 signal.signal(signal_name, handle_signal)
         state_published = write_runtime_state(

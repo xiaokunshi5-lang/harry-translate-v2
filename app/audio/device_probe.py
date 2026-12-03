@@ -2,9 +2,16 @@
 
 from __future__ import annotations
 
+import sys
 from dataclasses import dataclass
 
 from app.audio.backend import AudioDeviceError, create_audio_backend, is_loopback_device_name
+
+MAC_LOOPBACK_HINT = "安装 BlackHole 2ch 后，在音频 MIDI 设置中创建多输出设备。"
+WIN_LOOPBACK_HINT = (
+    "请在 Windows 声音设置（mmsys.cpl / ms-settings:sound）启用“立体声混音 (Stereo Mix)”，"
+    "或安装 VB-Audio Virtual Cable（CABLE Output）后重试。"
+)
 
 
 @dataclass(frozen=True, slots=True)
@@ -17,6 +24,11 @@ class SystemAudioProbe:
     input_devices: list[dict[str, object]]
     status: str
     hint: str = ""
+    platform: str = sys.platform
+
+
+def _missing_loopback_hint() -> str:
+    return WIN_LOOPBACK_HINT if sys.platform == "win32" else MAC_LOOPBACK_HINT
 
 
 def probe_system_audio(backend_name: str = "auto") -> SystemAudioProbe:
@@ -31,6 +43,7 @@ def probe_system_audio(backend_name: str = "auto") -> SystemAudioProbe:
             input_devices=[],
             status="loopback_missing",
             hint=error.hint or error.message,
+            platform=sys.platform,
         )
 
     loopbacks = [
@@ -52,7 +65,7 @@ def probe_system_audio(backend_name: str = "auto") -> SystemAudioProbe:
         }
         for device in devices
     ]
-    hint = "" if loopbacks else "安装 BlackHole 2ch 后，在音频 MIDI 设置中创建多输出设备。"
+    hint = "" if loopbacks else _missing_loopback_hint()
     return SystemAudioProbe(
         backend=backend.name,
         loopback_available=bool(loopbacks),
@@ -60,4 +73,5 @@ def probe_system_audio(backend_name: str = "auto") -> SystemAudioProbe:
         input_devices=inputs,
         status="available" if loopbacks else "loopback_missing",
         hint=hint,
+        platform=sys.platform,
     )

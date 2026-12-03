@@ -132,6 +132,24 @@ pub fn resolve_launch_spec(
     runtime_port_file: &Path,
     is_dev: bool,
 ) -> Result<SidecarLaunchSpec, SidecarError> {
+    resolve_launch_spec_for_os(
+        project_root,
+        resource_dir,
+        port,
+        runtime_port_file,
+        is_dev,
+        cfg!(target_os = "windows"),
+    )
+}
+
+pub fn resolve_launch_spec_for_os(
+    project_root: &Path,
+    resource_dir: Option<&Path>,
+    port: u16,
+    runtime_port_file: &Path,
+    is_dev: bool,
+    is_windows: bool,
+) -> Result<SidecarLaunchSpec, SidecarError> {
     let common_args = vec![
         "--host".to_string(),
         "127.0.0.1".to_string(),
@@ -149,13 +167,28 @@ pub fn resolve_launch_spec(
     if !is_dev {
         let mut packaged_candidates: Vec<PathBuf> = Vec::new();
         if let Some(dir) = resource_dir {
-            packaged_candidates.push(dir.join("binaries").join("harry-sidecar"));
-            packaged_candidates.push(dir.join("harry-sidecar"));
+            if is_windows {
+                packaged_candidates.push(dir.join("binaries").join("harry-sidecar.exe"));
+                packaged_candidates.push(dir.join("harry-sidecar.exe"));
+                packaged_candidates.push(
+                    dir.join("binaries")
+                        .join("harry-sidecar-x86_64-pc-windows-msvc.exe"),
+                );
+            } else {
+                packaged_candidates.push(dir.join("binaries").join("harry-sidecar"));
+                packaged_candidates.push(dir.join("harry-sidecar"));
+            }
         }
         if let Ok(exe) = std::env::current_exe() {
             if let Some(exe_dir) = exe.parent() {
-                packaged_candidates.push(exe_dir.join("harry-sidecar"));
-                packaged_candidates.push(exe_dir.join("harry-sidecar-aarch64-apple-darwin"));
+                if is_windows {
+                    packaged_candidates.push(exe_dir.join("harry-sidecar.exe"));
+                    packaged_candidates
+                        .push(exe_dir.join("harry-sidecar-x86_64-pc-windows-msvc.exe"));
+                } else {
+                    packaged_candidates.push(exe_dir.join("harry-sidecar"));
+                    packaged_candidates.push(exe_dir.join("harry-sidecar-aarch64-apple-darwin"));
+                }
             }
         }
         for candidate in packaged_candidates {
@@ -169,14 +202,30 @@ pub fn resolve_launch_spec(
         }
     }
 
-    let python_candidates = [
-        project_root.join(".venv-v2").join("bin").join("python"),
-        project_root.join(".venv").join("bin").join("python"),
-        PathBuf::from("python3"),
-    ];
+    let python_candidates = if is_windows {
+        [
+            project_root
+                .join(".venv-v2")
+                .join("Scripts")
+                .join("python.exe"),
+            project_root
+                .join(".venv")
+                .join("Scripts")
+                .join("python.exe"),
+            PathBuf::from("python.exe"),
+        ]
+    } else {
+        [
+            project_root.join(".venv-v2").join("bin").join("python"),
+            project_root.join(".venv").join("bin").join("python"),
+            PathBuf::from("python3"),
+        ]
+    };
     let program = python_candidates
         .into_iter()
-        .find(|path| path.as_os_str() == "python3" || path.is_file())
+        .find(|path| {
+            path.as_os_str() == "python3" || path.as_os_str() == "python.exe" || path.is_file()
+        })
         .ok_or_else(|| SidecarError::BinaryNotFound(project_root.to_path_buf()))?;
 
     let mut args = vec!["-m".to_string(), "app.main".to_string()];
@@ -265,7 +314,34 @@ fn pid_is_alive(pid: u32) -> bool {
         }
         return std::io::Error::last_os_error().raw_os_error() == Some(libc::EPERM);
     }
-    #[cfg(not(unix))]
+    #[cfg(target_os = "windows")]
+    {
+        const PROCESS_QUERY_LIMITED_INFORMATION: u32 = 0x1000;
+        const STILL_ACTIVE: u32 = 259;
+
+        #[link(name = "kernel32")]
+        extern "system" {
+            fn OpenProcess(
+                dw_desired_access: u32,
+                b_inherit_handle: i32,
+                dw_process_id: u32,
+            ) -> *mut std::ffi::c_void;
+            fn GetExitCodeProcess(h_process: *mut std::ffi::c_void, lp_exit_code: *mut u32) -> i32;
+            fn CloseHandle(h_object: *mut std::ffi::c_void) -> i32;
+        }
+
+        unsafe {
+            let handle = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, pid);
+            if handle.is_null() {
+                return false;
+            }
+            let mut exit_code: u32 = 0;
+            let ok = GetExitCodeProcess(handle, &mut exit_code);
+            let _ = CloseHandle(handle);
+            ok != 0 && exit_code == STILL_ACTIVE
+        }
+    }
+    #[cfg(not(any(unix, target_os = "windows")))]
     {
         true
     }
@@ -379,6 +455,11 @@ impl PythonSidecarManager {
         }
     }
 
+    #[cfg(test)]
+    fn configured_resource_dir(&self) -> Option<&Path> {
+        self.resource_dir.as_deref()
+    }
+
     pub fn current_endpoint(&self) -> Option<SidecarEndpoint> {
         self.endpoint.lock().clone()
     }
@@ -428,6 +509,12 @@ impl PythonSidecarManager {
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::inherit());
+        #[cfg(target_os = "windows")]
+        {
+            use std::os::windows::process::CommandExt;
+            const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+            command.creation_flags(CREATE_NO_WINDOW);
+        }
 
         let mut child = command
             .spawn()
@@ -665,6 +752,21 @@ mod tests {
     }
 
     #[test]
+    fn manager_retains_resource_dir_supplied_by_tauri_setup() {
+        let project_root = std::env::temp_dir().join("harry-project");
+        let resource_dir = std::env::temp_dir()
+            .join("HARRY Translate.app")
+            .join("Contents")
+            .join("Resources");
+        let manager = PythonSidecarManager::new(project_root, Some(resource_dir.clone()));
+
+        assert_eq!(
+            manager.configured_resource_dir(),
+            Some(resource_dir.as_path())
+        );
+    }
+
+    #[test]
     fn attached_backend_url_accepts_only_exact_loopback_http_url() {
         assert_eq!(
             parse_loopback_backend_url("http://127.0.0.1:8123").expect("valid loopback URL"),
@@ -772,10 +874,12 @@ mod tests {
             .join("resources")
             .join("binaries")
             .join("harry-sidecar");
+        let resource_root_bin = temp.join("resources").join("harry-sidecar");
         std::fs::create_dir_all(venv_python.parent().unwrap()).unwrap();
         std::fs::create_dir_all(resource_bin.parent().unwrap()).unwrap();
         std::fs::write(&venv_python, "#!/bin/sh\n").unwrap();
         std::fs::write(&resource_bin, "#!/bin/sh\n").unwrap();
+        std::fs::write(&resource_root_bin, "#!/bin/sh\n").unwrap();
 
         let port_file = temp.join(".agents").join("runtime_port");
         let dev_spec =
@@ -794,6 +898,95 @@ mod tests {
         )
         .unwrap();
         assert_eq!(prod_spec.program, resource_bin);
+
+        std::fs::remove_file(&resource_bin).unwrap();
+        let fallback_spec = resolve_launch_spec(
+            &temp,
+            Some(&temp.join("resources")),
+            9123,
+            &port_file,
+            false,
+        )
+        .unwrap();
+        assert_eq!(fallback_spec.program, resource_root_bin);
+
+        let _ = std::fs::remove_dir_all(&temp);
+    }
+
+    #[test]
+    fn resolve_launch_spec_for_windows_uses_resource_candidates_in_order() {
+        let temp = std::env::temp_dir().join(format!(
+            "harry-sidecar-win-spec-test-{}",
+            std::process::id()
+        ));
+        let _ = std::fs::remove_dir_all(&temp);
+        let win_venv_python = temp.join(".venv-v2").join("Scripts").join("python.exe");
+        let win_resource_bin = temp
+            .join("resources")
+            .join("binaries")
+            .join("harry-sidecar.exe");
+        let win_resource_root_bin = temp.join("resources").join("harry-sidecar.exe");
+        let win_resource_triple_bin = temp
+            .join("resources")
+            .join("binaries")
+            .join("harry-sidecar-x86_64-pc-windows-msvc.exe");
+        std::fs::create_dir_all(win_venv_python.parent().unwrap()).unwrap();
+        std::fs::create_dir_all(win_resource_bin.parent().unwrap()).unwrap();
+        std::fs::write(&win_venv_python, "").unwrap();
+        std::fs::write(&win_resource_bin, "").unwrap();
+        std::fs::write(&win_resource_root_bin, "").unwrap();
+        std::fs::write(&win_resource_triple_bin, "").unwrap();
+
+        let port_file = temp.join(".agents").join("runtime_port");
+        let dev_spec = resolve_launch_spec_for_os(
+            &temp,
+            Some(&temp.join("resources")),
+            9124,
+            &port_file,
+            true,
+            true,
+        )
+        .unwrap();
+        assert_eq!(dev_spec.program, win_venv_python);
+        assert!(dev_spec
+            .args
+            .starts_with(&["-m".to_string(), "app.main".to_string()]));
+
+        let prod_spec = resolve_launch_spec_for_os(
+            &temp,
+            Some(&temp.join("resources")),
+            9124,
+            &port_file,
+            false,
+            true,
+        )
+        .unwrap();
+        assert_eq!(prod_spec.program, win_resource_bin);
+        assert!(!prod_spec.args.contains(&"-m".to_string()));
+
+        std::fs::remove_file(&win_resource_bin).unwrap();
+        let root_fallback_spec = resolve_launch_spec_for_os(
+            &temp,
+            Some(&temp.join("resources")),
+            9124,
+            &port_file,
+            false,
+            true,
+        )
+        .unwrap();
+        assert_eq!(root_fallback_spec.program, win_resource_root_bin);
+
+        std::fs::remove_file(&win_resource_root_bin).unwrap();
+        let triple_fallback_spec = resolve_launch_spec_for_os(
+            &temp,
+            Some(&temp.join("resources")),
+            9124,
+            &port_file,
+            false,
+            true,
+        )
+        .unwrap();
+        assert_eq!(triple_fallback_spec.program, win_resource_triple_bin);
 
         let _ = std::fs::remove_dir_all(&temp);
     }

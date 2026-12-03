@@ -2,17 +2,16 @@
 
 from __future__ import annotations
 
-import fcntl
 import json
-import os
 import re
-import tempfile
 import threading
 import time
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
+
+from app.platform_io import atomic_write_text, locked_file, read_text_utf8
 
 SESSION_ID_RE = re.compile(r"^[A-Za-z0-9_-]{6,64}$")
 FORBIDDEN_METER_KEYS = {
@@ -200,43 +199,14 @@ class SessionPersistenceManager:
         if not path.is_file():
             return None
         try:
-            data = json.loads(path.read_text(encoding="utf-8"))
+            data = json.loads(read_text_utf8(path))
         except (OSError, UnicodeError, json.JSONDecodeError):
             return None
         return data if isinstance(data, dict) else None
 
     def _atomic_write(self, path: Path, payload: dict[str, Any]) -> None:
-        temp_name = ""
-        path.parent.mkdir(parents=True, exist_ok=True)
-        try:
-            with tempfile.NamedTemporaryFile(
-                mode="w",
-                encoding="utf-8",
-                newline="\n",
-                dir=path.parent,
-                prefix=f".{path.name}.",
-                suffix=".tmp",
-                delete=False,
-            ) as handle:
-                temp_name = handle.name
-                json.dump(payload, handle, ensure_ascii=False, indent=2)
-                handle.write("\n")
-                handle.flush()
-                os.fsync(handle.fileno())
-            os.chmod(temp_name, 0o600)
-            os.replace(temp_name, path)
-            os.chmod(path, 0o600)
-            try:
-                directory_fd = os.open(path.parent, os.O_RDONLY)
-                try:
-                    os.fsync(directory_fd)
-                finally:
-                    os.close(directory_fd)
-            except OSError:
-                pass
-        finally:
-            if temp_name:
-                Path(temp_name).unlink(missing_ok=True)
+        content = json.dumps(payload, ensure_ascii=False, indent=2) + "\n"
+        atomic_write_text(path, content, mode=0o600, fsync_dir=True)
 
     def save(self, raw_payload: dict[str, Any]) -> dict[str, Any]:
         if not isinstance(raw_payload, dict):
@@ -258,27 +228,23 @@ class SessionPersistenceManager:
         path = self._session_path(session_id)
         lock_path = self.locks_dir / f"{session_id}.lock"
         with self._thread_lock(session_id):
-            with lock_path.open("a+", encoding="utf-8") as lock_handle:
-                fcntl.flock(lock_handle.fileno(), fcntl.LOCK_EX)
-                try:
-                    previous = self._read_unlocked(session_id)
-                    previous_timestamp = _coerce_timestamp(
-                        (previous or {}).get(
-                            "clientSavedAt",
-                            (previous or {}).get("client_saved_at"),
-                        )
+            with locked_file(lock_path, mode=0o600):
+                previous = self._read_unlocked(session_id)
+                previous_timestamp = _coerce_timestamp(
+                    (previous or {}).get(
+                        "clientSavedAt",
+                        (previous or {}).get("client_saved_at"),
                     )
-                    if previous_timestamp > client_saved_at:
-                        return {
-                            "ok": True,
-                            "ignored": True,
-                            "reason": "stale_timestamp",
-                            "session_id": session_id,
-                            "clientSavedAt": previous_timestamp,
-                        }
-                    self._atomic_write(path, canonical)
-                finally:
-                    fcntl.flock(lock_handle.fileno(), fcntl.LOCK_UN)
+                )
+                if previous_timestamp > client_saved_at:
+                    return {
+                        "ok": True,
+                        "ignored": True,
+                        "reason": "stale_timestamp",
+                        "session_id": session_id,
+                        "clientSavedAt": previous_timestamp,
+                    }
+                self._atomic_write(path, canonical)
         return {
             "ok": True,
             "ignored": False,
@@ -298,7 +264,7 @@ class SessionPersistenceManager:
         candidates: list[tuple[float, dict[str, Any]]] = []
         for path in self.exports_dir.glob("session_*.json"):
             try:
-                data = json.loads(path.read_text(encoding="utf-8"))
+                data = json.loads(read_text_utf8(path))
             except (OSError, UnicodeError, json.JSONDecodeError):
                 continue
             if isinstance(data, dict):

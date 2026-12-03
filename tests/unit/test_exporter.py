@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import ast
 import json
 import re
 import threading
@@ -35,6 +36,22 @@ def entry(
 
 
 class SessionExporterTests(unittest.TestCase):
+    def test_exporter_has_no_top_level_native_lock_import(self) -> None:
+        source = (
+            Path(__file__).resolve().parents[2] / "app" / "transcript_exporter.py"
+        ).read_text(encoding="utf-8")
+        tree = ast.parse(source)
+        top_level_imports: set[str] = set()
+        for node in tree.body:
+            if isinstance(node, ast.Import):
+                top_level_imports.update(alias.name for alias in node.names)
+            elif isinstance(node, ast.ImportFrom) and node.module:
+                top_level_imports.add(node.module)
+        self.assertNotIn("fcntl", top_level_imports)
+        self.assertNotIn("msvcrt", top_level_imports)
+        self.assertNotIn("import fcntl", source)
+        self.assertNotIn("import msvcrt", source)
+
     def test_single_session_routes_are_registered(self) -> None:
         with TemporaryDirectory() as temp:
             application = create_app(Path(temp), enable_audio_capture=False)
@@ -156,6 +173,37 @@ class SessionExporterTests(unittest.TestCase):
                 srt,
             )
             self.assertEqual(len(timestamps), 2)
+
+    def test_bom_session_load_and_atomic_rewrite_preserve_client_saved_at(self) -> None:
+        with TemporaryDirectory() as temp:
+            root = Path(temp)
+            manager = SessionPersistenceManager(root)
+            path = root / "exports" / "session_bom_test_01.json"
+            path.write_bytes(
+                b"\xef\xbb\xbf"
+                + json.dumps(
+                    {
+                        "id": "bom_test_01",
+                        "clientSavedAt": 1000,
+                        "entries": [entry(1)],
+                    },
+                    ensure_ascii=False,
+                ).encode("utf-8")
+            )
+
+            loaded = manager.load("bom_test_01")
+            self.assertEqual(loaded["clientSavedAt"], 1000)
+            saved = manager.save(
+                {
+                    "id": "bom_test_01",
+                    "clientSavedAt": 2000,
+                    "entries": [entry(1), entry(2)],
+                }
+            )
+            self.assertFalse(saved["ignored"])
+            self.assertEqual(saved["clientSavedAt"], 2000)
+            self.assertFalse(path.read_bytes().startswith(b"\xef\xbb\xbf"))
+            self.assertEqual(manager.load("bom_test_01")["clientSavedAt"], 2000)
 
 
 if __name__ == "__main__":

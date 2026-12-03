@@ -227,8 +227,8 @@ class GlossaryAtomicPersistTests(unittest.TestCase):
                         errors.append(exc)
 
                 with (
-                    patch("app.glossary.store.os.replace", side_effect=flaky_replace),
-                    patch("app.glossary.store.time.sleep", side_effect=sleep_calls.append),
+                    patch("app.platform_io.os.replace", side_effect=flaky_replace),
+                    patch("app.platform_io.time.sleep", side_effect=sleep_calls.append),
                 ):
                     threads = [threading.Thread(target=worker, args=(i,)) for i in range(10)]
                     for thread in threads:
@@ -265,8 +265,8 @@ class GlossaryAtomicPersistTests(unittest.TestCase):
                     lang_key="zh->en",
                 )
                 with (
-                    patch("app.glossary.store.os.replace", side_effect=PermissionError("locked")),
-                    patch("app.glossary.store.time.sleep"),
+                    patch("app.platform_io.os.replace", side_effect=PermissionError("locked")),
+                    patch("app.platform_io.time.sleep"),
                 ):
                     response = asyncio.run(
                         asgi_request(
@@ -301,6 +301,7 @@ class GlossaryAtomicPersistTests(unittest.TestCase):
                 top_level_imports.add(node.module)
         self.assertNotIn("fcntl", top_level_imports)
         self.assertNotIn("msvcrt", top_level_imports)
+        self.assertIn("from app.platform_io import", store_src)
 
         quick_bar = (
             ROOT / "frontend" / "src" / "components" / "glossary" / "QuickTermBar.tsx"

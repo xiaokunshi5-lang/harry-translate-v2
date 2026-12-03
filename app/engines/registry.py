@@ -9,6 +9,7 @@ from pathlib import Path
 from typing import Any
 
 from app.engines.base import RealtimeTranslatorEngine
+from app.platform_io import read_text_utf8
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent.parent
 DEFAULT_CATALOG_PATH = PROJECT_ROOT / "config" / "provider_catalog.json"
@@ -51,8 +52,7 @@ class EngineRegistry:
 
     @staticmethod
     def _load_catalog(path: Path) -> dict[str, Any]:
-        with path.open(encoding="utf-8") as handle:
-            catalog = json.load(handle)
+        catalog = json.loads(read_text_utf8(path))
         if not isinstance(catalog, dict) or not isinstance(catalog.get("providers"), dict):
             raise ValueError("provider_catalog_must_contain_providers")
         return catalog
