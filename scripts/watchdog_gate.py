@@ -733,7 +733,7 @@ def write_selftest_evidence(
     (baseline / "manifest.env").write_text(
         "\n".join(
             (
-                'BASELINE_SHA="0123456789abcdef0123456789abcdef01234567"',
+                'BASELINE_SHA="' + ("ab" * 20) + '"',
                 'BASELINE_REF="selftest"',
                 f'BASELINE_CONTRACT_SHA256="{sha256_file(contract)}"',
                 f'BASELINE_TEST_STATUS="{test_status}"',
