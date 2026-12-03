@@ -62,17 +62,9 @@ jobs:
           cache-dependency-path: frontend/package-lock.json
       - run: npm ci --prefix frontend
       - run: uv sync --frozen --python ${{ env.PYTHON_VERSION }}
-      - name: Cache cargo-tauri
-        uses: actions/cache@v4
-        with:
-          path: ~/.cargo/bin/cargo-tauri*
-          key: ${{ runner.os }}-${{ runner.arch }}-cargo-tauri-2.9.4
-      - name: Install cargo-tauri
+      - name: Install Tauri CLI
         shell: pwsh
-        run: |
-          if (-not (Get-Command cargo-tauri -ErrorAction SilentlyContinue)) {
-            cargo install tauri-cli --version 2.9.4 --locked
-          }
+        run: npm install --global @tauri-apps/cli@2.9.4
       - name: Build NSIS installer and portable ZIP
         shell: pwsh
         run: |

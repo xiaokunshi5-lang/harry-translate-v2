@@ -196,7 +196,7 @@ gitleaks git --redact --no-banner .
 | 现象 | 处理 |
 | :--- | :--- |
 | CI 读不到 `.agents/workflow.config` | CI 会从 `scripts/ci/workflow.config.fixture` 复制生成；不要提交 `.agents/workflow.config` |
-| Windows 打包报 `cargo tauri` 不存在 | 安装 `cargo install tauri-cli --version 2.9.4 --locked`，或使用工作流中的安装步骤 |
+| Windows 打包报 `tauri` 不存在 | 执行 `npm install --global @tauri-apps/cli@2.9.4`，使用预编译 CLI；工作流会自动安装 |
 | 打包出的应用没有前端界面 | 确认前端 `npm run build` 在 Sidecar 构建之前；脚本已调整为该顺序 |
 | Windows 测试触发 macOS Chrome/AppKit | CI 在 Windows 上跳过这些平台专属测试；macOS 跑全量，不得删除测试 |
 | 公开仓出现私有提交号 | 用 `scripts/release/check_public_sanitization.py` 定位并从公开提交中移除；不要改写历史标签 |

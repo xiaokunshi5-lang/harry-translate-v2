@@ -57,7 +57,7 @@ if ($CheckOnly -or $DryRun) {
     & $PyCheck (Join-Path $RootDir "scripts\build_sidecar.py") --target $TargetTriple --check
     if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
     Write-Log "DRY_RUN: would run npm --prefix frontend run typecheck && npm --prefix frontend run build"
-    Write-Log "DRY_RUN: would build harry-sidecar-$TargetTriple.exe and cargo tauri build --target $TargetTriple --config tauri.windows.conf.json"
+    Write-Log "DRY_RUN: would build harry-sidecar-$TargetTriple.exe and tauri build --target $TargetTriple --config tauri.windows.conf.json"
     exit 0
 }
 
@@ -88,7 +88,11 @@ if ($Thumbprint) {
 
 Push-Location (Join-Path $RootDir "src-tauri")
 try {
-    & cargo tauri build --target $TargetTriple --config tauri.windows.conf.json
+    $TauriCmd = Get-Command tauri -ErrorAction SilentlyContinue
+    if (-not $TauriCmd) {
+        Fail-Package "tauri CLI was not found. Install @tauri-apps/cli@2.9.4."
+    }
+    & $TauriCmd.Source build --target $TargetTriple --config tauri.windows.conf.json
     if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 } finally {
     Pop-Location
