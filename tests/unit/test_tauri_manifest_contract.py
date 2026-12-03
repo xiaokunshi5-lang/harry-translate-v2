@@ -43,13 +43,20 @@ class TauriManifestContractTests(unittest.TestCase):
         self.assertNotIn("updater", json.dumps(conf).lower())
         self.assertEqual(
             conf["build"]["beforeDevCommand"],
-            "node scripts/frontend_command.mjs dev",
+            (
+                "node -e \"const fs=require('fs'),cp=require('child_process');"
+                "const dir=fs.existsSync('../frontend')?'../frontend':'frontend';"
+                "cp.execSync('npm --prefix '+dir+' run dev',{stdio:'inherit'})\""
+            ),
         )
         self.assertEqual(
             conf["build"]["beforeBuildCommand"],
-            "node scripts/frontend_command.mjs build",
+            (
+                "node -e \"const fs=require('fs'),cp=require('child_process');"
+                "const dir=fs.existsSync('../frontend')?'../frontend':'frontend';"
+                "cp.execSync('npm --prefix '+dir+' run build',{stdio:'inherit'})\""
+            ),
         )
-        self.assertNotIn("node -e", json.dumps(conf))
         self.assertTrue((ROOT / "scripts" / "frontend_command.mjs").is_file())
 
         mac_conf = json.loads(
@@ -60,6 +67,15 @@ class TauriManifestContractTests(unittest.TestCase):
         self.assertTrue(win_conf_path.is_file())
         self.assertTrue((SRC_TAURI / "icons" / "icon.ico").is_file())
         win_conf = json.loads(win_conf_path.read_text(encoding="utf-8"))
+        self.assertEqual(
+            win_conf["build"]["beforeDevCommand"],
+            "node scripts/frontend_command.mjs dev",
+        )
+        self.assertEqual(
+            win_conf["build"]["beforeBuildCommand"],
+            "node scripts/frontend_command.mjs build",
+        )
+        self.assertNotIn("../scripts/frontend_command.mjs", json.dumps(win_conf))
         self.assertEqual(win_conf["bundle"]["targets"], ["nsis"])
         self.assertIn("binaries/harry-sidecar", win_conf["bundle"]["externalBin"])
         self.assertIn("icons/icon.ico", win_conf["bundle"]["icon"])
