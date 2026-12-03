@@ -52,9 +52,12 @@ hashes. Any multi-platform publication must preserve that boundary.
    - Binaries are never committed to Git. They are Release assets only.
 
 4. **CI gates**
-   - `ci.yml` runs frontend checks, the full Python/Rust suite on macOS arm64,
-     the cross-platform and Windows-specific suite on Windows x64, and a
-     Windows package check on release tags or manual dispatch.
+   - `ci.yml` runs frontend checks and hygiene on every push, the Windows-specific
+     Python/Rust suite on `windows/**` branches, and a Windows package check on
+     release tags or manual dispatch.
+   - The macOS Python/Rust job is manual because GitHub-hosted macOS runners are
+     currently cancelled before assignment for this account. Mac 0-regression
+     gates run locally on Apple Silicon before every W round.
    - `release.yml` is tag-driven and also supports a manual dry run.
    - Windows CI proves compilation, unit/contract tests, PyInstaller sidecar
      creation, NSIS/portable packaging and the no-audio lifecycle smoke. It does

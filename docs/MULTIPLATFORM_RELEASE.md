@@ -30,18 +30,33 @@
 历史 Mac 标签（`v2.0-mac-ready`、`v2.0-r18-ready`、`v2.0-r18.1-ready`）永久只读。
 标签不可移动；构建失败时创建 `win-wN-ok-r2`，不要改旧标签。
 
-## 3. 每轮标准流程
+## 3. 双轨工作流（私有开发 → 公开脱敏发布）
+
+- **私有仓** `harry-translate-v2-dev`：开发、测试、回滚，保留完整历史和候选参考分支。
+- **公开仓** `harry-translate-v2`：只同步脱敏源码/文档和 GitHub Release 资产。
+- 公开 `main` = `v2.0-r18.1-ready` + 发布基础设施（CI/Release/ADR-025/发布文档）；
+  Windows 业务代码从 W1 开始逐轮进入，不在 main 预置。
+- 5000 行静态候选只保存在私有 `windows/static-parity-candidate` 分支，仅作对照，
+  不是发布起点，也不合并进 main。
 
 以 W1 为例：
 
-1. **L1 锚点**：确认公开 `main` 干净，记录当前提交与上一轮标签。
-2. **建分支**：从公开 `main` 建 `windows/w1`。
-3. **实现/修复**：按 Windows 专篇 W1 执行书修改；如使用静态候选作参考，只摘取通过门禁的变更。
-4. **本地门禁**：在 macOS 宿主跑 Python/前端/Rust/打包静态检查（见第 5 节）。
-5. **推送与 CI**：推送 `windows/w1`，等 `CI` 全绿。
-6. **Windows 真机验收**：在 Windows 10/11 x64 主机完成本轮待验项，填写 `docs/releases/windows/W1.md` 四栏报告。
-7. **合并与标签**：合并到公开 `main`，创建并推送 `win-w1-ok` 标签。
-8. **自动发布**：标签推送触发 `Release` 工作流，构建 NSIS/便携 ZIP、生成校验与元数据、发布预发布。
+1. **L1 锚点**：私有仓 `git fetch --tags`，确认 `v2.0-r18.1-ready` 存在；从私有
+   `main`（Mac 基线 + 发布基础设施）建 `windows/w1`。
+2. **实现/修复**：按 Windows 专篇 W1 执行书修改；如需参考静态候选，只对照，
+   不整体合并。
+3. **本地门禁**：在本地 Apple Silicon Mac 跑 Python/前端/Rust/打包静态检查
+   （见第 5 节）。
+4. **保留私有回滚点**：推私有 `windows/w1`，必要时创建 rescue/checkpoint。
+5. **生成公开脱敏快照**：在公开 `main` 的独立 worktree 中应用本轮 diff；保留
+   公开仓已脱敏的文档，运行 `scripts/release/check_public_sanitization.py` 与
+   gitleaks。
+6. **公开分支与 CI**：推公开 `windows/w1` 分支，等 `CI` 的 frontend/hygiene
+   与 Windows job 全绿；确认无冲突后合并到公开 `main`。
+7. **Windows 真机验收**：在 Windows 10/11 x64 主机完成本轮待验项，填写
+   `docs/releases/windows/W1.md` 四栏报告。
+8. **标签与发布**：在公开 `main` 创建并推送 `win-w1-ok` 标签；标签触发
+   `Release` 工作流，构建 NSIS/便携 ZIP、生成校验与元数据、发布预发布。
 9. **复核**：下载资产，核对 `SHA256SUMS.txt`；把发布链接写回报告。
 
 W2–W6 重复以上步骤。W6 完成后进入最终发布。
@@ -131,9 +146,13 @@ gitleaks git --redact --no-banner .
 
 | 环境 | 能证明 | 不能证明 |
 | :--- | :--- | :--- |
-| `macos-14` GitHub runner | Python/前端/Rust 测试、Sidecar 构建、DMG 构建（若启用） | 真实 NSPanel 全屏/拖动、Gatekeeper 首启、公证 |
+| 本地 Apple Silicon Mac | Python/前端/Rust 全量、Sidecar 构建、DMG 构建与安装验收 | 真实 NSPanel 全屏/拖动需人工步骤、公证 |
 | `windows-2022` GitHub runner | MSVC 编译、单测/契约、PyInstaller Sidecar、NSIS/便携打包、无音频生命周期冒烟 | Win10/11 WebView2/Win32 GUI、WASAPI 硬件采集、安装/卸载、SmartScreen 冷启动 |
 | 真实 Windows 10/11 x64 | 上述待验项 | 商业 Authenticode 证书与干净机零提示（需证书） |
+
+> **macOS CI 边界**：当前 GitHub-hosted macOS runner 会在分配前被取消（本账号），
+> 因此 `.github/workflows/ci.yml` 的 `python-macos` job 仅保留手动触发。每轮
+> W1–W6 的 Mac 0 回归必须在本地 Apple Silicon Mac 执行，不能以 Windows CI 代替。
 
 发布说明必须保留“Windows 真机 GUI/WASAPI 待验收”或“已在本轮真机验收”的准确表述，不得用 CI 结果冒充真机结论。
 
