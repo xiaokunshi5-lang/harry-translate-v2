@@ -38,25 +38,25 @@ existing assertion to make a change pass.
 
 ## CI and Releases
 
-- Public multi-platform repository:
+- Main development and release repository:
   `xiaokunshi5-lang/harry-translate-v2`.
-- Private development repository:
-  `xiaokunshi5-lang/harry-translate-v2-dev`.
-- The private development repository does not run GitHub Actions. The public
-  repository is the CI and release gate; push a sanitized branch there when you
-  want automated Windows/package checks.
-- CI runs frontend checks and hygiene on every push, and the Windows-specific
-  Python/Rust selection on `windows/**` branches. The macOS Python/Rust gate is
-  a manual job plus a required local run because GitHub-hosted macOS runners are
-  currently cancelled before assignment for this account. macOS-only
-  Chrome/AppKit tests are not executed on Windows; they are not skipped or
-  weakened.
+- `xiaokunshi5-lang/harry-translate-v2-dev` is an archive/reference repository
+  for the old private history and the `windows/static-parity-candidate` branch.
+  Do not develop or push daily work there.
+- Create `windows/wN` from the latest `main`, push it, and open a pull request.
+  Merge W1-W6 in order so each round starts from the updated `main`.
+- CI runs frontend checks and hygiene on every pull request. Windows Python/Rust
+  tests and the Windows package job run only for `windows/**` branches and pull
+  requests. The macOS Python/Rust gate is a manual job plus a required local run
+  because GitHub-hosted macOS runners are currently cancelled before assignment
+  for this account. macOS-only Chrome/AppKit tests are not executed on Windows;
+  they are not skipped or weakened.
 - Windows W1-W6 releases are built by GitHub Actions and published as
   pre-releases. The release process, tags and asset names are documented in
   [docs/MULTIPLATFORM_RELEASE.md](./docs/MULTIPLATFORM_RELEASE.md).
-- Never push private history or local tags to the public repository. Public
-  commits are sanitized patches; `scripts/release/check_public_sanitization.py`
-  guards new additions.
+- New commits must not add `.env`, user configuration, logs, exports, build
+  artifacts, private commit hashes or personal home paths.
+  `scripts/release/check_public_sanitization.py` guards new additions.
 
 ## Pull Requests
 

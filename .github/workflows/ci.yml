@@ -97,9 +97,9 @@ jobs:
     runs-on: windows-2022
     timeout-minutes: 45
     needs: frontend
-    # The clean R18.1 baseline is macOS-only until the W1 branch lands.
-    # Run Windows gates on windows/** branches, tags and pull requests.
-    if: github.ref != 'refs/heads/main'
+    # The clean R18.1 baseline is macOS-only until W1 lands. Run Windows
+    # gates only for windows/** branches and their pull requests.
+    if: (github.event_name == 'push' && startsWith(github.ref, 'refs/heads/windows/')) || (github.event_name == 'pull_request' && startsWith(github.head_ref, 'windows/')) || github.event_name == 'workflow_dispatch'
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -147,7 +147,7 @@ jobs:
     runs-on: windows-2022
     timeout-minutes: 60
     needs: python-windows
-    if: github.event_name == 'workflow_dispatch' || startsWith(github.ref, 'refs/tags/win-w') || startsWith(github.ref, 'refs/tags/v2.0-dual-platform-ready')
+    if: github.event_name == 'workflow_dispatch' || startsWith(github.ref, 'refs/heads/windows/') || (github.event_name == 'pull_request' && startsWith(github.head_ref, 'windows/')) || startsWith(github.ref, 'refs/tags/win-w') || startsWith(github.ref, 'refs/tags/v2.0-dual-platform-ready')
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
