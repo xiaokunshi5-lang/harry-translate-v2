@@ -9,6 +9,8 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 ROLLBACK = ROOT / "scripts" / "rollback.sh"
+WINDOWS_ROLLBACK = ROOT / "scripts" / "rollback.ps1"
+WINDOWS_LAUNCHER = ROOT / "scripts" / "rollback.bat"
 
 
 class RollbackScriptTests(unittest.TestCase):
@@ -130,6 +132,22 @@ class RollbackScriptTests(unittest.TestCase):
         branches = self.git("branch", "--list", "rescue/*")
         self.assertIn("rescue/head_", branches)
         self.assertIn("rescue/wip_", branches)
+
+    def test_windows_rollback_launcher_propagates_exit_code(self) -> None:
+        raw = WINDOWS_LAUNCHER.read_bytes()
+        self.assertFalse(raw.startswith(b"\xef\xbb\xbf"))
+        self.assertIn(b"\r\n", raw)
+        text = raw.decode("utf-8")
+        self.assertIn(r'powershell -NoProfile -ExecutionPolicy Bypass -File "%SCRIPT_DIR%\rollback.ps1" %*', text)
+        self.assertIn("exit /b %ERRORLEVEL%", text)
+
+    def test_windows_rollback_ps1_keeps_powershell_51_encoding(self) -> None:
+        raw = WINDOWS_ROLLBACK.read_bytes()
+        self.assertTrue(raw.startswith(b"\xef\xbb\xbf"))
+        text = raw.decode("utf-8-sig")
+        self.assertIn("\r\n", text)
+        self.assertEqual(text.replace("\r\n", "").count("\n"), 0)
+        self.assertNotIn("wmic", text.casefold())
 
 
 if __name__ == "__main__":

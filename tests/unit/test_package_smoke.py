@@ -51,17 +51,33 @@ class PackageContractTests(unittest.TestCase):
             "scripts/build_sidecar.py",
             "scripts/verify_package_smoke.py",
             "scripts/macos/prepare-macos-release.sh",
+            "scripts/windows/package-windows.ps1",
+            "scripts/windows/package-windows-portable.ps1",
         ):
             path = ROOT / relative
             self.assertTrue(path.is_file(), relative)
         result = subprocess.run(
-            [str(ROOT / "scripts" / "build_sidecar.py"), "--check"],
+            [sys.executable, str(ROOT / "scripts" / "build_sidecar.py"), "--check"],
             cwd=ROOT,
             capture_output=True,
             text=True,
             check=False,
         )
         self.assertEqual(result.returncode, 0, result.stderr)
+        win_result = subprocess.run(
+            [
+                sys.executable,
+                str(ROOT / "scripts" / "build_sidecar.py"),
+                "--target",
+                "x86_64-pc-windows-msvc",
+                "--check",
+            ],
+            cwd=ROOT,
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        self.assertEqual(win_result.returncode, 0, win_result.stderr)
 
     def test_forbidden_runtime_artifacts_are_not_packaged(self) -> None:
         build_script = (ROOT / "scripts" / "build_sidecar.py").read_text(
@@ -77,6 +93,28 @@ class PackageContractTests(unittest.TestCase):
         )
         self.assertIn("aarch64-apple-darwin", package_script)
         self.assertNotIn("--target x86_64", package_script)
+
+    def test_packagers_build_frontend_bundle_before_sidecar(self) -> None:
+        package_sh = (ROOT / "scripts" / "package-app.sh").read_text(encoding="utf-8")
+        package_ps1 = (
+            ROOT / "scripts" / "windows" / "package-windows.ps1"
+        ).read_text(encoding="utf-8")
+
+        sh_frontend = package_sh.index(
+            'npm --prefix "$ROOT_DIR/frontend" run build'
+        )
+        sh_sidecar = package_sh.index(
+            '"$PYTHON_BIN" "$ROOT_DIR/scripts/build_sidecar.py"'
+        )
+        self.assertLess(sh_frontend, sh_sidecar)
+
+        ps1_frontend = package_ps1.index(
+            '& $NpmCmd.Source --prefix (Join-Path $RootDir "frontend") run build'
+        )
+        ps1_sidecar = package_ps1.index(
+            '& $PythonBin (Join-Path $RootDir "scripts\\build_sidecar.py") --target $TargetTriple'
+        )
+        self.assertLess(ps1_frontend, ps1_sidecar)
 
     def test_signature_classifier_distinguishes_developer_id_adhoc_and_unsigned(self) -> None:
         self.assertEqual(

@@ -55,7 +55,7 @@ class RepositoryBootstrapLayoutTests(unittest.TestCase):
             with self.subTest(executable=relative):
                 self.assertTrue(os.access(ROOT / relative, os.X_OK))
 
-    def test_ignore_and_line_ending_contract_is_mac_only(self) -> None:
+    def test_ignore_and_line_ending_contract_supports_mac_and_windows(self) -> None:
         ignore = (ROOT / ".gitignore").read_text(encoding="utf-8")
         attributes = (ROOT / ".gitattributes").read_text(encoding="utf-8")
 
@@ -75,8 +75,8 @@ class RepositoryBootstrapLayoutTests(unittest.TestCase):
 
         self.assertIn("*.command text eol=lf", attributes)
         self.assertIn("*.py text eol=lf", attributes)
-        self.assertNotIn("*.bat", attributes)
-        self.assertNotIn("*.ps1", attributes)
+        self.assertIn("*.bat text eol=crlf", attributes)
+        self.assertIn("*.ps1 text eol=crlf", attributes)
 
     def test_shell_scripts_parse(self) -> None:
         scripts = sorted((ROOT / "scripts").glob("*.sh"))
@@ -89,20 +89,25 @@ class RepositoryBootstrapLayoutTests(unittest.TestCase):
         )
         self.assertEqual(result.returncode, 0, result.stderr)
 
-    def test_no_windows_only_entrypoints_were_created(self) -> None:
-        windows_files = [
-            path
-            for path in ROOT.rglob("*")
-            if path.is_file()
-            and ".git" not in path.parts
-            and ".venv" not in path.parts
-            and not any(part.startswith(".venv-") for part in path.parts)
-            and ".tmp" not in path.parts
-            and "node_modules" not in path.parts
-            and "target" not in path.parts
-            and path.suffix.lower() in {".bat", ".ps1"}
+    def test_dual_platform_entrypoints_and_line_endings_exist(self) -> None:
+        windows_scripts = [
+            "启动同传.bat",
+            "启动桌面悬浮窗.bat",
+            "切换API_Key.bat",
+            "scripts/bootstrap_windows.ps1",
+            "scripts/rollback.ps1",
+            "scripts/rollback.bat",
+            "scripts/windows/package-windows.ps1",
+            "scripts/windows/package-windows-portable.ps1",
         ]
-        self.assertEqual(windows_files, [])
+        for relative in windows_scripts:
+            path = ROOT / relative
+            with self.subTest(path=relative):
+                self.assertTrue(path.is_file(), relative)
+                raw = path.read_bytes().decode("utf-8")
+                self.assertIn("\r\n", raw)
+                self.assertEqual(raw.replace("\r\n", "").count("\n"), 0)
+                self.assertNotIn("wmic", raw.casefold())
 
 
 if __name__ == "__main__":

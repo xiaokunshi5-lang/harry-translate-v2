@@ -46,7 +46,19 @@ class TauriManifestContractTests(unittest.TestCase):
             (SRC_TAURI / "tauri.macos.conf.json").read_text(encoding="utf-8")
         )
         self.assertIn("binaries/harry-sidecar", mac_conf["bundle"]["externalBin"])
-        self.assertFalse((SRC_TAURI / "tauri.windows.conf.json").exists())
+        win_conf_path = SRC_TAURI / "tauri.windows.conf.json"
+        self.assertTrue(win_conf_path.is_file())
+        self.assertTrue((SRC_TAURI / "icons" / "icon.ico").is_file())
+        win_conf = json.loads(win_conf_path.read_text(encoding="utf-8"))
+        self.assertEqual(win_conf["bundle"]["targets"], ["nsis"])
+        self.assertIn("binaries/harry-sidecar", win_conf["bundle"]["externalBin"])
+        self.assertIn("icons/icon.ico", win_conf["bundle"]["icon"])
+        self.assertEqual(
+            win_conf["bundle"]["windows"]["webviewInstallMode"]["type"],
+            "downloadBootstrapper",
+        )
+        self.assertEqual(win_conf["bundle"]["windows"]["nsis"]["installMode"], "currentUser")
+        self.assertNotIn("updater", json.dumps(win_conf).lower())
 
     def test_info_plist_entitlements_and_least_privilege_capabilities(self) -> None:
         with (SRC_TAURI / "Info.plist").open("rb") as handle:

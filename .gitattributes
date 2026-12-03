@@ -1,5 +1,7 @@
 * text=auto eol=lf
 
+*.bat text eol=crlf
+*.cmd text eol=crlf
 *.command text eol=lf
 *.css text eol=lf
 *.html text eol=lf
@@ -7,6 +9,7 @@
 *.json text eol=lf
 *.lock text eol=lf
 *.md text eol=lf
+*.ps1 text eol=crlf
 *.py text eol=lf
 *.rs text eol=lf
 *.sh text eol=lf
