@@ -188,6 +188,16 @@ class ContractAndConfigTests(unittest.TestCase):
         self.assertIn("真实 DashScope", tutorial)
         self.assertIn("单窗双语", tutorial)
 
+    def test_release_workflow_uses_immutable_tag_release_train(self) -> None:
+        workflow = self.read(".github/workflows/release.yml")
+        self.assertIn('"win-w*-ok"', workflow)
+        self.assertIn('"v2.0-dual-platform-ready"', workflow)
+        self.assertIn(
+            "vars.MACOS_RELEASE_TAG || 'v2.0-r18.1-ready'",
+            workflow,
+        )
+        self.assertIn('gh release download "$MACOS_RELEASE_TAG"', workflow)
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -83,6 +83,10 @@ git tag win-w1-ok && git push origin win-w1-ok
 - `win-w1-ok` … `win-w6-ok`：预发布，仅 Windows 资产；
 - `v2.0-dual-platform-ready`：正式发布，Windows 资产 + 已验收的 Mac R18.1 DMG。
 
+最终双平台发布默认从 `v2.0-r18.1-ready` 获取已验收 Mac DMG。后续如需复用
+其他已验收 Mac Release，只需在仓库变量中设置 `MACOS_RELEASE_TAG`，无需修改
+工作流；未设置时仍回退到 `v2.0-r18.1-ready`。
+
 ### 4.2 手动演练
 
 在 GitHub Actions 页面选择 `Release` → `Run workflow`：

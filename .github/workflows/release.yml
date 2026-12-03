@@ -38,6 +38,7 @@ env:
   PYTHON_VERSION: "3.12"
   NODE_VERSION: "24"
   UV_PROJECT_ENVIRONMENT: ".venv-v2"
+  MACOS_RELEASE_TAG: ${{ vars.MACOS_RELEASE_TAG || 'v2.0-r18.1-ready' }}
 
 jobs:
   build-windows:
@@ -92,7 +93,7 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           mkdir -p dist/release
-          gh release download v2.0-r18.1-ready --pattern '*.dmg' --pattern '*.sha256' --dir dist/release
+          gh release download "$MACOS_RELEASE_TAG" --pattern '*.dmg' --pattern '*.sha256' --dir dist/release
       - uses: actions/upload-artifact@v4
         with:
           name: macos-release-assets

@@ -29,13 +29,13 @@ Windows 真机编译、混合 DPI、17px 滚动条、穿透、真实声卡、安
 
 普通用户不需要安装开发环境，按下面四步即可：
 
-1. 从 [R18.1 Release](https://github.com/xiaokunshi5-lang/harry-translate-v2-mac/releases/tag/v2.0-r18.1-ready)
+1. 从 [R18.1 Release](https://github.com/xiaokunshi5-lang/harry-translate-v2/releases/tag/v2.0-r18.1-ready)
    下载 `HARRY.Translate_0.2.1_aarch64.dmg`。
 2. 双击 DMG，将 `HARRY Translate.app` 拖入「应用程序」。
 3. 从「应用程序」启动，在设置页填写自己的 DashScope API Key。
 4. 打开实时翻译开关。未开启时，应用不会采集音频或向云端推流。
 
-[直接下载 DMG](https://github.com/xiaokunshi5-lang/harry-translate-v2-mac/releases/download/v2.0-r18.1-ready/HARRY.Translate_0.2.1_aarch64.dmg)。
+[直接下载 DMG](https://github.com/xiaokunshi5-lang/harry-translate-v2/releases/download/v2.0-r18.1-ready/HARRY.Translate_0.2.1_aarch64.dmg)。
 文件大小为 `22,221,655` 字节，SHA-256：
 
 ```text

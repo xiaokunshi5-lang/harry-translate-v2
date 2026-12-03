@@ -30,8 +30,8 @@ Windows 使用 `启动同传.bat` 和 `启动桌面悬浮窗.bat` 作为日常�
 
 ## 下载正式版
 
-- [GitHub Release](https://github.com/xiaokunshi5-lang/harry-translate-v2-mac/releases/tag/v2.0-r18.1-ready)
-- [arm64 DMG 直接下载](https://github.com/xiaokunshi5-lang/harry-translate-v2-mac/releases/download/v2.0-r18.1-ready/HARRY.Translate_0.2.1_aarch64.dmg)
+- [GitHub Release](https://github.com/xiaokunshi5-lang/harry-translate-v2/releases/tag/v2.0-r18.1-ready)
+- [arm64 DMG 直接下载](https://github.com/xiaokunshi5-lang/harry-translate-v2/releases/download/v2.0-r18.1-ready/HARRY.Translate_0.2.1_aarch64.dmg)
 - 文件大小：`22,221,655` 字节
 - SHA-256：
   `d63fa4db8e43ab65780f92262c1a54732d3837ba9ddea6871a0febea4fe4000a`
