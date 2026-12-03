@@ -43,11 +43,11 @@ class TauriManifestContractTests(unittest.TestCase):
         self.assertNotIn("updater", json.dumps(conf).lower())
         self.assertEqual(
             conf["build"]["beforeDevCommand"],
-            "node ../scripts/frontend_command.mjs dev",
+            "node scripts/frontend_command.mjs dev",
         )
         self.assertEqual(
             conf["build"]["beforeBuildCommand"],
-            "node ../scripts/frontend_command.mjs build",
+            "node scripts/frontend_command.mjs build",
         )
         self.assertNotIn("node -e", json.dumps(conf))
         self.assertTrue((ROOT / "scripts" / "frontend_command.mjs").is_file())

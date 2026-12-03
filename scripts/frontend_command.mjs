@@ -3,7 +3,7 @@ import { existsSync } from "node:fs";
 
 const action = process.argv[2];
 if (action !== "dev" && action !== "build") {
-  console.error("usage: node ../scripts/frontend_command.mjs <dev|build>");
+  console.error("usage: node scripts/frontend_command.mjs <dev|build>");
   process.exit(2);
 }
 
