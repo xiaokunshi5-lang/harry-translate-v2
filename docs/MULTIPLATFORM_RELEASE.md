@@ -64,6 +64,36 @@
 
 W2–W6 重复以上步骤。W6 完成后进入最终发布。
 
+### 3.1 发布补丁示例（W1）
+
+```bash
+# 私有仓：从 main 建本轮分支，先记录私有基础设施基线
+git checkout main
+PRIVATE_BASE=$(git rev-parse HEAD)
+git checkout -b windows/w1
+# ...按 W1 执行书实现并提交...
+
+# 只生成本轮改动，不重复携带已同步的基础设施
+git diff --binary "$PRIVATE_BASE"..windows/w1 > /tmp/win-w1.patch
+
+# 公开仓：独立 worktree，使用 public/w1 避免与私有 windows/w1 重名
+git fetch public main
+git worktree add -b public/w1 /tmp/harry-public public/main
+git -C /tmp/harry-public apply --3way --binary /tmp/win-w1.patch
+
+# 处理 PROJECT_CONTRACT 等脱敏冲突后提交
+cd /tmp/harry-public
+git add -A
+git commit -m "feat(windows): W1 ..."
+python3 scripts/release/check_public_sanitization.py --range HEAD~1..HEAD
+gitleaks dir . --redact --no-banner
+git push public public/w1
+```
+
+公开分支 CI 绿后，合并到公开 `main`（`gh pr create` 或快进合并），再打
+`win-w1-ok`。公开 worktree 用完可执行
+`git worktree remove /tmp/harry-public` 清理。
+
 ## 4. 发布工作流
 
 ### 4.1 自动触发
@@ -142,6 +172,8 @@ gitleaks git --redact --no-banner .
 - `.agents/decisions/ADR-023-native-overlay-resize-state.md`
 - `docs/RELEASE_REPORT_R18.1.md`
 - `docs/fixes/ISSUE-OVERLAY-RESIZE.md`
+- `.agents/PROJECT_CONTRACT.md`：保留公开仓稳定基线行，不写入私有提交号；
+  只合并 Windows/多平台段落。
 
 `ADR-024` 只能引用 `v2.0-r18.1-ready`，不能写入私有提交号。
 
