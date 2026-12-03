@@ -18,6 +18,12 @@
 - [fixes/ISSUE-OVERLAY-RESIZE.md](./fixes/ISSUE-OVERLAY-RESIZE.md)：
   原生悬浮窗口无法调整大小的根因、永久修复与验证证据。
 - [MAC_EXECUTION_PLAN.md](./MAC_EXECUTION_PLAN.md)：Mac-only 实施边界。
+- [MULTIPLATFORM_RELEASE.md](./MULTIPLATFORM_RELEASE.md)：多平台仓库角色、
+  W1–W6 分轮发布、标签/资产命名、CI 与回滚。
+- [releases/README.md](./releases/README.md)：Windows 分轮交付报告与最终
+  双平台发布说明的索引。
+- [releases/DUAL_PLATFORM_v2.0.md](./releases/DUAL_PLATFORM_v2.0.md)：最终
+  `v2.0-dual-platform-ready` 发布说明模板。
 - [../SECURITY.md](../SECURITY.md)：安全与敏感信息处理。
 - [../CONTRIBUTING.md](../CONTRIBUTING.md)：开发、测试和提交要求。
 - [../THIRD_PARTY_NOTICES.md](../THIRD_PARTY_NOTICES.md)：第三方来源与许可。

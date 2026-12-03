@@ -41,6 +41,10 @@ dist-ssr/
 src-tauri/target/
 src-tauri/gen/
 release/
+# Keep release tooling tracked; only local release artifacts are ignored.
+!scripts/release/
+!scripts/release/**
+scripts/release/__pycache__/
 
 # Local runtime state and generated artifacts
 .tmp/

@@ -36,6 +36,22 @@ cargo test --offline --manifest-path src-tauri/Cargo.toml
 Run the focused tests for any area you change. Do not remove or weaken an
 existing assertion to make a change pass.
 
+## CI and Releases
+
+- Public multi-platform repository:
+  `xiaokunshi5-lang/harry-translate-v2`.
+- Private development repository:
+  `xiaokunshi5-lang/harry-translate-v2-dev`.
+- CI runs the full Python/Rust suite on macOS arm64 and a cross-platform plus
+  Windows-specific selection on Windows x64. macOS-only Chrome/AppKit tests are
+  not executed on Windows; they are not skipped or weakened.
+- Windows W1-W6 releases are built by GitHub Actions and published as
+  pre-releases. The release process, tags and asset names are documented in
+  [docs/MULTIPLATFORM_RELEASE.md](./docs/MULTIPLATFORM_RELEASE.md).
+- Never push private history or local tags to the public repository. Public
+  commits are sanitized patches; `scripts/release/check_public_sanitization.py`
+  guards new additions.
+
 ## Pull Requests
 
 Include:

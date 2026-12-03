@@ -1,0 +1,145 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - "win-w*-ok"
+      - "v2.0-dual-platform-ready"
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Existing tag to release, e.g. win-w1-ok or v2.0-dual-platform-ready"
+        required: true
+        type: string
+      prerelease:
+        description: "Mark the GitHub Release as a pre-release"
+        required: true
+        default: true
+        type: boolean
+      include_macos:
+        description: "Attach the accepted macOS R18.1 DMG"
+        required: true
+        default: false
+        type: boolean
+      dry_run:
+        description: "Build artifacts only; do not create or update the Release"
+        required: true
+        default: false
+        type: boolean
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  PYTHON_VERSION: "3.12"
+  NODE_VERSION: "24"
+  UV_PROJECT_ENVIRONMENT: ".venv-v2"
+
+jobs:
+  build-windows:
+    name: Build Windows assets
+    runs-on: windows-2022
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event_name == 'workflow_dispatch' && inputs.tag || github.ref }}
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+      - uses: astral-sh/setup-uv@v5
+        with:
+          enable-cache: true
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - run: npm ci --prefix frontend
+      - run: uv sync --frozen --python ${{ env.PYTHON_VERSION }}
+      - name: Install cargo-tauri
+        run: cargo install tauri-cli --version 2.9.4 --locked
+      - name: Build NSIS installer and portable ZIP
+        shell: pwsh
+        run: |
+          $env:PYTHONUTF8 = "1"
+          powershell -NoProfile -ExecutionPolicy Bypass -File scripts/windows/package-windows.ps1
+          powershell -NoProfile -ExecutionPolicy Bypass -File scripts/windows/package-windows-portable.ps1
+      - name: Collect Windows release assets
+        shell: pwsh
+        env:
+          HARRY_RELEASE_TAG: ${{ github.event_name == 'workflow_dispatch' && inputs.tag || github.ref_name }}
+        run: python scripts/release/collect_assets.py --platform windows --dist dist --output dist/release
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows-release-assets
+          path: dist/release/*
+          if-no-files-found: error
+          retention-days: 14
+
+  build-macos-asset:
+    name: Attach accepted macOS DMG
+    runs-on: ubuntu-latest
+    if: ${{ (github.event_name == 'workflow_dispatch' && inputs.include_macos) || github.ref == 'refs/tags/v2.0-dual-platform-ready' }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Download accepted R18.1 DMG
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          mkdir -p dist/release
+          gh release download v2.0-r18.1-ready --pattern '*.dmg' --pattern '*.sha256' --dir dist/release
+      - uses: actions/upload-artifact@v4
+        with:
+          name: macos-release-assets
+          path: dist/release/*
+          if-no-files-found: error
+          retention-days: 14
+
+  publish:
+    name: Publish GitHub Release
+    runs-on: ubuntu-latest
+    needs:
+      - build-windows
+      - build-macos-asset
+    if: always() && needs.build-windows.result == 'success' && (needs.build-macos-asset.result == 'success' || needs.build-macos-asset.result == 'skipped') && !(github.event_name == 'workflow_dispatch' && inputs.dry_run)
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          path: release-assets
+          merge-multiple: true
+      - name: Combine checksums
+        run: python scripts/release/collect_assets.py --platform combine --output release-assets
+      - name: Create or update Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ github.event_name == 'workflow_dispatch' && inputs.tag || github.ref_name }}
+          PRERELEASE: ${{ github.event_name == 'workflow_dispatch' && inputs.prerelease || startsWith(github.ref_name, 'win-w') }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          case "$TAG" in
+            win-w1-ok*) NOTES="docs/releases/windows/W1.md" ;;
+            win-w2-ok*) NOTES="docs/releases/windows/W2.md" ;;
+            win-w3-ok*) NOTES="docs/releases/windows/W3.md" ;;
+            win-w4-ok*) NOTES="docs/releases/windows/W4.md" ;;
+            win-w5-ok*) NOTES="docs/releases/windows/W5.md" ;;
+            win-w6-ok*) NOTES="docs/releases/windows/W6.md" ;;
+            v2.0-dual-platform-ready) NOTES="docs/releases/DUAL_PLATFORM_v2.0.md" ;;
+            *) NOTES="" ;;
+          esac
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release edit "$TAG" --title "HARRY Translate V2 $TAG" --prerelease="$PRERELEASE"
+          else
+            if [ -n "$NOTES" ] && [ -f "$NOTES" ]; then
+              gh release create "$TAG" --verify-tag --title "HARRY Translate V2 $TAG" --notes-file "$NOTES" --prerelease="$PRERELEASE"
+            else
+              gh release create "$TAG" --verify-tag --title "HARRY Translate V2 $TAG" --generate-notes --prerelease="$PRERELEASE"
+            fi
+          fi
+          gh release upload "$TAG" release-assets/* --clobber

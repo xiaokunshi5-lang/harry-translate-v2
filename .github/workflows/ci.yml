@@ -1,0 +1,205 @@
+name: CI
+
+on:
+  push:
+    branches:
+      - main
+      - "windows/**"
+  pull_request:
+    branches:
+      - main
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  PYTHON_VERSION: "3.12"
+  NODE_VERSION: "24"
+  UV_PROJECT_ENVIRONMENT: ".venv-v2"
+
+jobs:
+  frontend:
+    name: Frontend
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - run: npm ci --prefix frontend
+      - run: npm --prefix frontend run typecheck
+      - run: npm --prefix frontend test
+      - run: npm --prefix frontend run build
+      - uses: actions/upload-artifact@v4
+        with:
+          name: frontend-dist
+          path: frontend/dist
+          if-no-files-found: error
+          retention-days: 7
+
+  python-macos:
+    name: Python and Rust (macOS arm64)
+    runs-on: macos-14
+    timeout-minutes: 45
+    needs: frontend
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+      - uses: astral-sh/setup-uv@v5
+        with:
+          enable-cache: true
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - run: npm ci --prefix frontend
+      - uses: actions/download-artifact@v4
+        with:
+          name: frontend-dist
+          path: frontend/dist
+      - run: uv sync --frozen --python ${{ env.PYTHON_VERSION }}
+      - name: Prepare local workflow config fixture
+        run: cp scripts/ci/workflow.config.fixture .agents/workflow.config
+      - name: Ruff and compileall
+        run: |
+          .venv-v2/bin/python -m ruff check app scripts tests switch_key.py
+          .venv-v2/bin/python -m compileall -q app server.py switch_key.py scripts tests
+      - name: Python tests
+        run: |
+          .venv-v2/bin/python -m pytest -q tests/
+          .venv-v2/bin/python -m pytest -q tests/core_regression/
+      - name: Mock smoke
+        run: .venv-v2/bin/python scripts/smoke_e2e.py --mock
+      - name: Markdown links
+        run: bash tests/check_markdown_links.sh
+      - name: Rust tests and build
+        run: |
+          cargo test --manifest-path src-tauri/Cargo.toml
+          cargo build --manifest-path src-tauri/Cargo.toml --features custom-protocol
+
+  python-windows:
+    name: Python and Rust (Windows x64)
+    runs-on: windows-2022
+    timeout-minutes: 45
+    needs: frontend
+    # The clean R18.1 baseline is macOS-only until the W1 branch lands.
+    # Run Windows gates on windows/** branches, tags and pull requests.
+    if: github.ref != 'refs/heads/main'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+      - uses: astral-sh/setup-uv@v5
+        with:
+          enable-cache: true
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - run: npm ci --prefix frontend
+      - uses: actions/download-artifact@v4
+        with:
+          name: frontend-dist
+          path: frontend/dist
+      - run: uv sync --frozen --python ${{ env.PYTHON_VERSION }}
+      - name: Prepare local workflow config fixture
+        shell: pwsh
+        run: Copy-Item scripts/ci/workflow.config.fixture .agents/workflow.config
+      - name: Ruff and compileall
+        run: |
+          .venv-v2\Scripts\python.exe -m ruff check app scripts tests switch_key.py
+          .venv-v2\Scripts\python.exe -m compileall -q app server.py switch_key.py scripts tests
+      - name: Cross-platform and Windows tests
+        run: |
+          .venv-v2\Scripts\python.exe -m pytest -q tests/ `
+            --ignore=tests/smoke/test_settings_ui_gate.py `
+            --ignore=tests/smoke/test_summary_widget_ui.py `
+            --ignore=tests/unit/test_repro_r155s_native_lifecycle.py `
+            --ignore=tests/unit/test_r155_bootstrap_runtime.py `
+            --ignore=tests/unit/test_bootstrap_config.py
+          .venv-v2\Scripts\python.exe -m pytest -q tests/core_regression/
+      - name: Mock smoke
+        run: .venv-v2\Scripts\python.exe scripts/smoke_e2e.py --mock
+      - name: Rust tests and build
+        run: |
+          cargo test --manifest-path src-tauri/Cargo.toml
+          cargo build --manifest-path src-tauri/Cargo.toml --features custom-protocol
+
+  windows-package:
+    name: Windows package check
+    runs-on: windows-2022
+    timeout-minutes: 60
+    needs: python-windows
+    if: github.event_name == 'workflow_dispatch' || startsWith(github.ref, 'refs/tags/win-w') || startsWith(github.ref, 'refs/tags/v2.0-dual-platform-ready')
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+      - uses: astral-sh/setup-uv@v5
+        with:
+          enable-cache: true
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - run: npm ci --prefix frontend
+      - run: uv sync --frozen --python ${{ env.PYTHON_VERSION }}
+      - name: Install cargo-tauri
+        run: cargo install tauri-cli --version 2.9.4 --locked
+      - name: Build NSIS installer and portable ZIP
+        shell: pwsh
+        run: |
+          $env:PYTHONUTF8 = "1"
+          powershell -NoProfile -ExecutionPolicy Bypass -File scripts/windows/package-windows.ps1
+          powershell -NoProfile -ExecutionPolicy Bypass -File scripts/windows/package-windows-portable.ps1
+      - name: Collect Windows release assets
+        shell: pwsh
+        env:
+          HARRY_RELEASE_TAG: ${{ github.ref_name }}
+        run: python scripts/release/collect_assets.py --platform windows --dist dist --output dist/release
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows-release-assets
+          path: dist/release/*
+          if-no-files-found: error
+          retention-days: 14
+
+  hygiene:
+    name: Hygiene
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+      - name: Gitleaks
+        uses: gitleaks/gitleaks-action@v2
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      - name: Public sanitization
+        run: |
+          RANGE="${{ github.event.before }}..${{ github.sha }}"
+          if [ -z "${{ github.event.before }}" ] || [ "${{ github.event.before }}" = "0000000000000000000000000000000000000000" ]; then
+            RANGE="HEAD~1..HEAD"
+          fi
+          python scripts/release/check_public_sanitization.py --range "$RANGE"
+      - name: Markdown links
+        run: bash tests/check_markdown_links.sh
