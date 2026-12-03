@@ -10,6 +10,9 @@
 | `xiaokunshi5-lang/harry-translate-v2` | 公开多平台仓 | 源码、测试、ADR、文档、GitHub Release 资产 |
 | `xiaokunshi5-lang/harry-translate-v2-dev` | 私有开发仓 | 开发历史、回滚点、私有过程记录 |
 
+私有仓不启用 GitHub Actions；CI 与 Release 只在公开仓运行，避免重复构建和
+私有分钟消耗。需要自动验证时，把脱敏分支推到公开仓。
+
 公开仓是**脱敏镜像**，不是私有历史的推送目标。禁止：
 
 - `git push public --tags`、`--mirror`、`--force`；

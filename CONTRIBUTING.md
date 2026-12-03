@@ -42,6 +42,9 @@ existing assertion to make a change pass.
   `xiaokunshi5-lang/harry-translate-v2`.
 - Private development repository:
   `xiaokunshi5-lang/harry-translate-v2-dev`.
+- The private development repository does not run GitHub Actions. The public
+  repository is the CI and release gate; push a sanitized branch there when you
+  want automated Windows/package checks.
 - CI runs frontend checks and hygiene on every push, and the Windows-specific
   Python/Rust selection on `windows/**` branches. The macOS Python/Rust gate is
   a manual job plus a required local run because GitHub-hosted macOS runners are
