@@ -31,7 +31,7 @@ class ContractAndConfigTests(unittest.TestCase):
             check=False,
         )
 
-    def test_contract_is_confirmed_and_has_mac_only_overrides(self) -> None:
+    def test_contract_is_confirmed_and_has_dual_platform_overrides(self) -> None:
         self.assertEqual(self.front_matter_value("contract_status"), "CONFIRMED")
         self.assertEqual(self.front_matter_value("confirmed_by"), "user")
         self.assertEqual(self.front_matter_value("perf_critical"), "true")
@@ -42,9 +42,10 @@ class ContractAndConfigTests(unittest.TestCase):
         for required in [
             "P1 稳定性、可复现与数据安全",
             "P2 极速低延迟",
-            "P3 Mac 悬浮体验与语义精修",
+            "P3 跨平台单窗双语显示层级、沉浸体验与语义精修",
             "Apple Silicon",
             "macOS 13",
+            "Windows 10/11 x64",
             "逐轮",
             "R09.5",
             "250 词",
@@ -57,6 +58,7 @@ class ContractAndConfigTests(unittest.TestCase):
             "Mimi 14 项",
             "QuickTermBar",
             "零 Token 计量",
+            "ADR-024",
         ]:
             with self.subTest(required=required):
                 self.assertIn(required, text)
@@ -73,6 +75,8 @@ class ContractAndConfigTests(unittest.TestCase):
             "ADR-007-rev01-qwen38-spec.md",
             "ADR-008-r095-single-window-wire-budget.md",
             "ADR-009-r10-r12-phase4-closeout.md",
+            "ADR-024-windows-parity-and-dual-platform-sync.md",
+            "ADR-026-subagent-model-routing.md",
         }
         self.assertTrue(mandatory.issubset({path.name for path in paths}))
         for path in paths:
@@ -96,6 +100,14 @@ class ContractAndConfigTests(unittest.TestCase):
                 "loopback_missing",
                 "session_reset",
                 "R13",
+            ],
+            "ADR-024-windows-parity-and-dual-platform-sync.md": [
+                "windows_native.rs",
+                "tauri.windows.conf.json",
+                "icons/icon.ico",
+                "app/platform_io.py",
+                "bootstrap_windows.ps1",
+                "watchdog_gate.py",
             ],
         }
         for filename, needles in expected.items():
@@ -131,6 +143,10 @@ class ContractAndConfigTests(unittest.TestCase):
     def test_contract_and_adrs_are_tracked_but_local_config_is_ignored(self) -> None:
         tracked = set(self.git("ls-files").stdout.splitlines())
         self.assertIn(".agents/PROJECT_CONTRACT.md", tracked)
+        self.assertIn(
+            ".agents/decisions/ADR-024-windows-parity-and-dual-platform-sync.md",
+            tracked,
+        )
         for path in sorted(ADR_DIR.glob("ADR-*.md")):
             self.assertIn(path.relative_to(ROOT).as_posix(), tracked)
         self.assertNotIn(".agents/workflow.config", tracked)
@@ -153,22 +169,20 @@ class ContractAndConfigTests(unittest.TestCase):
         self.assertNotIn("echo 0", text)
         self.assertNotIn("TEST_CMD=\"\"", text)
 
-    def test_current_docs_have_no_windows_instructions(self) -> None:
+    def test_current_docs_cover_mac_and_windows_contracts(self) -> None:
         docs = "\n".join(self.read(name) for name in ["README.md", "INSTALL.md", "TUTORIAL.md"])
-        for forbidden in [
+        for required in [
             "PowerShell",
-            ".venv\\Scripts",
-            "Win + P",
-            "taskkill",
             "WASAPI",
-            "msvcrt",
             "NSIS",
             "WebView2",
             ".bat",
             ".ps1",
+            "ADR-024",
         ]:
-            with self.subTest(forbidden=forbidden):
-                self.assertNotIn(forbidden, docs)
+            with self.subTest(required=required):
+                self.assertIn(required, docs)
+        self.assertNotIn("wmic", docs.lower())
         tutorial = self.read("TUTORIAL.md")
         self.assertIn("./启动同传系统.command --legacy", tutorial)
         self.assertIn("真实 DashScope", tutorial)

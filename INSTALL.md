@@ -1,7 +1,29 @@
-# HARRY Translate V2 Mac 安装与构建
+# HARRY Translate V2 安装与构建
 
-本文档适用于 Apple Silicon Mac、macOS 13 及以上。项目只提供 arm64
-桌面构建，不包含其他平台安装步骤。
+本文档适用于 Apple Silicon Mac（macOS 13+）与 Windows 10/11 x64。两端
+共享同一套源码和业务契约，但安装与签名产物分别构建、分别验收。
+
+## 0. Windows 10/11 x64
+
+Windows 日常入口为 `启动同传.bat`、`启动桌面悬浮窗.bat` 与
+`切换API_Key.bat`。开发机首次准备可运行：
+
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\bootstrap_windows.ps1
+```
+
+构建需要 Python 3.12、Node.js 24、Rust MSVC 工具链、Tauri CLI 与 WebView2。
+发布检查可使用 `scripts/windows/package-windows.ps1 -CheckOnly` 和
+`scripts/windows/package-windows-portable.ps1 -CheckOnly`。正式构建会生成
+NSIS `currentUser` 安装包与便携 ZIP。
+
+系统声音优先使用 WASAPI 枚举中的 Stereo Mix、VB-Audio Virtual Cable 等
+设备；缺少回环设备时回退麦克风。原生单应用 WASAPI Process Loopback 尚未
+实现。当前 Windows 包默认 `unsigned_local`，首次运行可能触发 SmartScreen，
+必须先核对 SHA-256，不得关闭系统级 Defender 或 SmartScreen。
+
+Windows 真机编译、混合 DPI、17px 滚动条、穿透、真实声卡、安装升级和签名
+状态以 `ADR-024` 与 `docs/MULTIPLATFORM_RELEASE.md` 的清单为准。
 
 ## 1. 获取正式版
 

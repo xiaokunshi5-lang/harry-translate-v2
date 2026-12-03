@@ -1,8 +1,22 @@
-# HARRY Translate V2 Mac 使用与验收教程
+# HARRY Translate V2 使用与验收教程
 
 本教程用于验证正式版主链。自动门禁和 Mock 可以验证协议、窗口、状态机
 与本地服务；真实 DashScope 翻译质量、真实麦克风听感和真实系统回环设备
 必须由使用者在本机单独验收。
+
+## 0. Windows 10/11 x64 验收入口
+
+Windows 端使用 `.bat` 启动器调用 PowerShell 自举脚本
+`scripts/bootstrap_windows.ps1`。先从 PowerShell 执行
+`scripts/watchdog_gate.py --self-test`，再按
+`docs/MULTIPLATFORM_RELEASE.md` 构建 NSIS 安装包和便携包。系统声音模式
+必须实测 WASAPI 设备枚举、Stereo Mix 或 VB-Audio Virtual Cable 内录，
+并确认缺少回环设备时安全回退麦克风。
+
+Windows 真机还需覆盖 WebView2 界面、混合 DPI、17px 经典滚动条、Win32
+非激活置顶与穿透、设置窗口关闭隐藏、托盘退出和 SmartScreen。macOS
+宿主机上的 `.ps1`/`.bat` 静态检查、单测与 Rust 共享逻辑检查不能替代这些
+物理机结论。当前 Windows 签名边界见 `ADR-024`。
 
 R18-01 至 R18-04 已于 2026-11-24 由用户全部验收通过。R18.1 于
 2026-12-01 修复原生悬浮窗无法调整大小的问题。下面第 1 节是从 R18.1

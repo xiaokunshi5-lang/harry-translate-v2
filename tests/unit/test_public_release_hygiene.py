@@ -21,6 +21,7 @@ class PublicReleaseHygieneTests(unittest.TestCase):
         patterns = [
             re.compile(rb"llm-[a-z0-9]{8,}\.cn-beijing\.maas\.aliyuncs\.com"),
             re.compile(rb"/Users/[A-Za-z0-9._-]+/"),
+            re.compile(rb"[A-Za-z]:[\\/]Users[\\/][A-Za-z0-9._-]+[\\/]"),
         ]
 
         findings: list[str] = []

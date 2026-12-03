@@ -1,15 +1,32 @@
-# HARRY Translate V2 Mac
+# HARRY Translate V2
 
-HARRY Translate 是在 Apple Silicon Mac 上运行的实时同传应用。它把会议或
-视频中的语音转成双语字幕，并提供热词、静默纠错和可选的重点总结。
+HARRY Translate 是面向 Apple Silicon Mac 与 Windows 10/11 x64 的实时同传
+应用。它把会议或视频中的语音转成双语字幕，并提供热词、静默纠错和可选的
+重点总结。两端共享同一套单窗、单主会话、词库与状态机契约。
 
 当前正式版为 **v2.0-r18.1-ready**，应用内部版本为 **0.2.1**，支持
-macOS 13 及以上。R18.1 于 2026-12-01 修复原生悬浮窗在历史
+macOS 13 及以上。Windows 10/11 x64 按 `ADR-024` 建设，当前代码可在
+macOS 宿主完成静态、单测、前端与 Rust 共享逻辑验证；Win32/WebView2
+GUI、WASAPI 硬件采集、NSIS 安装和 SmartScreen 冷启动仍必须在
+Windows 物理机验收。R18.1 于 2026-12-01 修复原生悬浮窗在历史
 `collapsed` 配置下无法调整大小的问题，并同步更新了实际安装包。R18-01 至
 R18-04 的既有验收结论保持不变：
 启动时不会自动采音或推流，实时翻译开关会显示真实状态，设置窗口可以随时
 唤回，退出应用会一并停止后台服务。打包脚本支持 Developer ID 签名和
 公证流程，但本次发布的 DMG 仍是 ad-hoc 包，没有经过 Apple 公证。
+
+## Windows 10/11 x64
+
+Windows 使用 `启动同传.bat` 和 `启动桌面悬浮窗.bat` 作为日常入口；首次
+环境准备由 `scripts/bootstrap_windows.ps1` 在 PowerShell 5.1+ 中完成。
+开发构建需要 Python 3.12、Node.js 24、Rust MSVC 工具链与 WebView2。
+系统声音先探测 Stereo Mix 或 VB-Audio Virtual Cable，缺少 WASAPI 回环
+设备时安全回退麦克风，不冒充已实现单应用进程采集。
+
+发布链路提供 NSIS `currentUser` 安装包和便携 ZIP；默认分类为
+`unsigned_local`，商业 Authenticode 签名与干净 Windows 机器零提示启动
+尚未验证。完整分支、打包、真机验收和回滚边界见
+[docs/MULTIPLATFORM_RELEASE.md](./docs/MULTIPLATFORM_RELEASE.md)。
 
 ## 下载正式版
 

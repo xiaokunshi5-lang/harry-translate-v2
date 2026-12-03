@@ -1,5 +1,47 @@
 # Project Agent Entry
 
+## Mandatory subagent model routing
+
+For the Windows W1-W6 and staged R01-R17 work, any subagent delegation must use
+the following user-mandated routing:
+
+1. Review, judgment, architecture guidance, independent acceptance,
+   adversarial QA, and root-cause adjudication use
+   `cn:kimi-k3.1-pro` with reasoning effort `xhigh`.
+2. Code construction, normal implementation, long-horizon execution,
+   cross-module integration, scripts, and tests use
+   `cn:deepseek-v4.1-flash` with reasoning effort `xhigh`.
+3. Simple web research, source lookup, and factual cross-checks use
+   `hy4flash-free` with reasoning effort `xhigh`.
+
+Do not substitute a lower reasoning tier for these roles. If the requested
+model or effort is unavailable, disclose the limitation and do not silently
+downgrade. Every subagent prompt must name the assigned role, model, effort,
+write scope, and whether edits are allowed. Subagents must not read secrets,
+push, create or move tags, or publish releases. The main agent remains
+responsible for integration and final evidence. See
+`.agents/decisions/ADR-026-subagent-model-routing.md`.
+
+## Stage-end version synchronization
+
+GitHub synchronization is owned by the dedicated version-sync task, not by the
+implementation task. Before any push, the sync owner must:
+
+1. confirm the development task reported a passed stage gate with concrete
+   commands and results;
+2. scan staged, tracked and newly added content for `.env*`, API keys, tokens,
+   private keys, credentials, local user settings, logs, exports, build output,
+   personal absolute paths and private hostnames;
+3. run the public sanitization and Markdown checks;
+4. never print or read secret values while performing the scan.
+
+Use stage-based integration to minimize conflicts: keep atomic per-round or
+per-logical-change local commits on a `windows/wN` branch, then push once the
+stage is green. Cross-platform shared changes that pass the macOS baseline may
+be merged to `main` through a focused `sync/shared-stageN` branch or a reviewed
+commit selection. Windows-only Win32, NSIS, PowerShell/CMD and platform bridge
+work stays on the Windows branch. Never force-push or move historical tags.
+
 Before changing code, read:
 
 1. `.agents/PROJECT_CONTRACT.md`
