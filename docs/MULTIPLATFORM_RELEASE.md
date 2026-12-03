@@ -7,92 +7,72 @@
 
 | 仓库 | 角色 | 内容 |
 | :--- | :--- | :--- |
-| `xiaokunshi5-lang/harry-translate-v2` | 公开多平台仓 | 源码、测试、ADR、文档、GitHub Release 资产 |
-| `xiaokunshi5-lang/harry-translate-v2-dev` | 私有开发仓 | 开发历史、回滚点、私有过程记录 |
+| `xiaokunshi5-lang/harry-translate-v2` | 主开发 + 发布仓 | 源码、测试、ADR、文档、CI、GitHub Release 资产 |
+| `xiaokunshi5-lang/harry-translate-v2-dev` | 历史归档/参考 | 旧私有历史与 5000 行静态候选参考分支；不参与日常同步 |
 
-私有仓不启用 GitHub Actions；CI 与 Release 只在公开仓运行，避免重复构建和
-私有分钟消耗。需要自动验证时，把脱敏分支推到公开仓。
-
-公开仓是**脱敏镜像**，不是私有历史的推送目标。禁止：
-
-- `git push public --tags`、`--mirror`、`--force`；
-- 把私有 `main` 直接推到公开仓；
-- 提交 `.env`、`config/user_settings.json`、日志、导出、构建产物或二进制包。
+- 日常开发、分支、PR、CI、Release **全部在公开仓完成**。
+- 私有 `-dev` 仓只作归档；其 `windows/static-parity-candidate` 分支可对照，
+  但不合并进公开 `main`。
+- 公开 `main` = `v2.0-r18.1-ready` + 发布基础设施（CI/Release/ADR-025/发布文档）；
+  Windows 业务代码从 W1 开始逐轮通过 PR 进入。
+- 公开仓仍是脱敏仓：新提交不得包含 `.env`、用户配置、日志、导出、构建产物、
+  私有提交号或个人主目录路径。
 
 ## 2. 分支与标签
 
 | 名称 | 用途 |
 | :--- | :--- |
-| `main` | 公开稳定分支，只接受通过门禁的合并 |
-| `windows/w1` … `windows/w6` | 每轮 Windows 工作分支 |
+| `main` | 公开稳定分支，只接受通过门禁的 PR |
+| `windows/w1` … `windows/w6` | 每轮 Windows 工作分支与 PR 源分支 |
 | `v2.0-r18.1-ready` | Mac 已验收基线，也是 W1 的干净起点 |
-| `windows/static-parity-candidate` | 私有参考分支；仅用于对照，不作为发布起点 |
+| `windows/static-parity-candidate` | 私有归档参考分支；仅用于对照，不作为发布起点 |
 | `win-w1-ok` … `win-w6-ok` | 每轮 Windows 真机验收后的发布标签 |
 | `v2.0-dual-platform-ready` | 最终双平台正式发布标签 |
 
 历史 Mac 标签（`v2.0-mac-ready`、`v2.0-r18-ready`、`v2.0-r18.1-ready`）永久只读。
 标签不可移动；构建失败时创建 `win-wN-ok-r2`，不要改旧标签。
 
-## 3. 双轨工作流（私有开发 → 公开脱敏发布）
-
-- **私有仓** `harry-translate-v2-dev`：开发、测试、回滚，保留完整历史和候选参考分支。
-- **公开仓** `harry-translate-v2`：只同步脱敏源码/文档和 GitHub Release 资产。
-- 公开 `main` = `v2.0-r18.1-ready` + 发布基础设施（CI/Release/ADR-025/发布文档）；
-  Windows 业务代码从 W1 开始逐轮进入，不在 main 预置。
-- 5000 行静态候选只保存在私有 `windows/static-parity-candidate` 分支，仅作对照，
-  不是发布起点，也不合并进 main。
+## 3. 单仓 PR 工作流
 
 以 W1 为例：
 
-1. **L1 锚点**：私有仓 `git fetch --tags`，确认 `v2.0-r18.1-ready` 存在；从私有
-   `main`（Mac 基线 + 发布基础设施）建 `windows/w1`。
-2. **实现/修复**：按 Windows 专篇 W1 执行书修改；如需参考静态候选，只对照，
+1. **同步 main**：`git fetch origin && git checkout main && git pull --ff-only`。
+2. **建本轮分支**：`git checkout -b windows/w1`。
+3. **实现/修复**：按 Windows 专篇 W1 执行书修改；如需参考静态候选，只对照，
    不整体合并。
-3. **本地门禁**：在本地 Apple Silicon Mac 跑 Python/前端/Rust/打包静态检查
+4. **本地门禁**：在本地 Apple Silicon Mac 跑 Python/前端/Rust/打包静态检查
    （见第 5 节）。
-4. **保留私有回滚点**：推私有 `windows/w1`，必要时创建 rescue/checkpoint。
-5. **生成公开脱敏快照**：在公开 `main` 的独立 worktree 中应用本轮 diff；保留
-   公开仓已脱敏的文档，运行 `scripts/release/check_public_sanitization.py` 与
-   gitleaks。
-6. **公开分支与 CI**：推公开 `windows/w1` 分支，等 `CI` 的 frontend/hygiene
-   与 Windows job 全绿；确认无冲突后合并到公开 `main`。
-7. **Windows 真机验收**：在 Windows 10/11 x64 主机完成本轮待验项，填写
-   `docs/releases/windows/W1.md` 四栏报告。
-8. **标签与发布**：在公开 `main` 创建并推送 `win-w1-ok` 标签；标签触发
-   `Release` 工作流，构建 NSIS/便携 ZIP、生成校验与元数据、发布预发布。
-9. **复核**：下载资产，核对 `SHA256SUMS.txt`；把发布链接写回报告。
+5. **提交并推送**：提交后 `git push -u origin windows/w1`。
+6. **开 PR**：
+   `gh pr create --base main --head windows/w1 --title "Windows W1: ..." --body-file docs/releases/windows/W1.md`。
+7. **CI 与真机验收**：PR 触发 Frontend/Hygiene + Windows 测试 + Windows 打包
+   artifact；在 Windows 10/11 x64 主机完成本轮待验项，填写
+   `docs/releases/windows/W1.md`。
+8. **合并**：CI 绿且真机项通过后合并 PR（squash 或 merge），删除分支；从更新后的
+   `main` 开始 W2。
+9. **标签与发布**：`git checkout main && git pull --ff-only`，然后
+   `git tag win-w1-ok && git push origin win-w1-ok`；`Release` 工作流自动构建并
+   发布预发布。
 
-W2–W6 重复以上步骤。W6 完成后进入最终发布。
-
-### 3.1 发布补丁示例（W1）
+W2–W6 重复以上步骤。**按 W1→W6 顺序合并**，每轮从最新 `main` 建分支，避免同时
+修改同一批文件产生冲突。
 
 ```bash
-# 私有仓：从 main 建本轮分支，先记录私有基础设施基线
-git checkout main
-PRIVATE_BASE=$(git rev-parse HEAD)
+# W1 完整示例
+git fetch origin
+git checkout main && git pull --ff-only
 git checkout -b windows/w1
-# ...按 W1 执行书实现并提交...
+# ...按 W1 执行书实现、测试、提交...
+git push -u origin windows/w1
+gh pr create --base main --head windows/w1 \
+  --title "Windows W1: bootstrap, UTF-8 and sidecar port recovery" \
+  --body-file docs/releases/windows/W1.md
 
-# 只生成本轮改动，不重复携带已同步的基础设施
-git diff --binary "$PRIVATE_BASE"..windows/w1 > /tmp/win-w1.patch
-
-# 公开仓：独立 worktree，使用 public/w1 避免与私有 windows/w1 重名
-git fetch public main
-git worktree add -b public/w1 /tmp/harry-public public/main
-git -C /tmp/harry-public apply --3way --binary /tmp/win-w1.patch
-
-# 处理 PROJECT_CONTRACT 等脱敏冲突后提交
-cd /tmp/harry-public
-git add -A
-git commit -m "feat(windows): W1 ..."
-python3 scripts/release/check_public_sanitization.py --range HEAD~1..HEAD
-gitleaks dir . --redact --no-banner
-git push public public/w1
+# PR CI 绿 + Windows 真机验收后
+gh pr merge --squash --delete-branch
+git checkout main && git pull --ff-only
+git tag win-w1-ok && git push origin win-w1-ok
 ```
-
-公开分支 CI 绿后，合并到公开 `main`（`gh pr create` 或快进合并），再打
-`win-w1-ok`。公开 worktree 用完可执行
-`git worktree remove /tmp/harry-public` 清理。
 
 ## 4. 发布工作流
 
@@ -125,6 +105,16 @@ git push public public/w1
 | macOS DMG | `HARRY.Translate_0.2.1_aarch64.dmg` |
 | 校验 | `<asset>.sha256`、`SHA256SUMS.txt` |
 | 元数据 | `BUILD-METADATA.json` |
+
+### 4.4 最终双平台 Release
+
+- 推送 `v2.0-dual-platform-ready` 触发 `Release`：自动构建 Windows NSIS/便携 ZIP，
+  并附上已验收的 R18.1 Mac DMG，因此 Release 同时有 Windows 和 Mac 安装包。
+- 如果最终 Mac 代码有变化，或你想重新构建 Mac 包：在本地 Apple Silicon Mac 运行
+  `./scripts/package-app.sh`，完成 DMG 安装验收后执行
+  `gh release upload v2.0-dual-platform-ready <dmg> --clobber`，并重新生成
+  `SHA256SUMS.txt`。
+- 发布说明必须写明 Mac DMG 来源与签名状态（ad-hoc、未公证）。
 
 ## 5. 本地门禁（macOS 宿主）
 
