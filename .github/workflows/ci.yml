@@ -46,10 +46,14 @@ jobs:
           retention-days: 7
 
   python-macos:
-    name: Python and Rust (macOS arm64)
+    name: Python and Rust (macOS arm64, manual)
     runs-on: macos-14
     timeout-minutes: 45
     needs: frontend
+    # GitHub-hosted macOS runners are currently cancelled before assignment for
+    # this account. Keep the job available for a manual run, but require the
+    # local macOS gate before every W round. Do not pretend Windows CI covers it.
+    if: github.event_name == 'workflow_dispatch'
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
