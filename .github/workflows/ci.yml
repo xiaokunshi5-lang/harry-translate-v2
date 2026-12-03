@@ -189,7 +189,9 @@ jobs:
         run: |
           $env:PYTHONUTF8 = "1"
           powershell -NoProfile -ExecutionPolicy Bypass -File scripts/windows/package-windows.ps1
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           powershell -NoProfile -ExecutionPolicy Bypass -File scripts/windows/package-windows-portable.ps1
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - name: Collect Windows release assets
         shell: pwsh
         env:

@@ -4,9 +4,9 @@
   "version": "0.2.1",
   "identifier": "com.harry.translate.mac",
   "build": {
-    "beforeDevCommand": "node -e \"const fs=require('fs'),cp=require('child_process');const dir=fs.existsSync('../frontend')?'../frontend':'frontend';cp.execSync('npm --prefix '+dir+' run dev',{stdio:'inherit'})\"",
+    "beforeDevCommand": "node ../scripts/frontend_command.mjs dev",
     "devUrl": "http://127.0.0.1:5173",
-    "beforeBuildCommand": "node -e \"const fs=require('fs'),cp=require('child_process');const dir=fs.existsSync('../frontend')?'../frontend':'frontend';cp.execSync('npm --prefix '+dir+' run build',{stdio:'inherit'})\"",
+    "beforeBuildCommand": "node ../scripts/frontend_command.mjs build",
     "frontendDist": "../frontend/dist"
   },
   "app": {
