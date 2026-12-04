@@ -824,7 +824,11 @@ def _health_audio() -> tuple[str, list[dict[str, Any]], dict[str, str] | None]:
         return "unavailable", [], {
             "code": "audio_probe_failed",
             "message": str(error),
-            "hint": "检查 macOS 麦克风权限与音频设备后重试。",
+            "hint": (
+                "检查 Windows 麦克风权限与音频设备后重试。"
+                if IS_WINDOWS
+                else "检查 macOS 麦克风权限与音频设备后重试。"
+            ),
         }
     finally:
         if backend is not None:
@@ -2413,9 +2417,25 @@ async def run_server(arguments: argparse.Namespace) -> int:
     shutdown_lock = threading.Lock()
     shutdown_started = False
 
+    def clear_owned_runtime_records() -> None:
+        state_cleared = clear_runtime_state(
+            runtime_state_file,
+            expected_pid=os.getpid(),
+            expected_port=actual_port,
+            expected_instance_token=instance_token,
+        )
+        if state_cleared:
+            clear_runtime_port(runtime_port_file, actual_port)
+
     async def shutdown_runtime() -> None:
-        await runtime_app.state.shutdown_active_sockets()
-        server.should_exit = True
+        if IS_WINDOWS:
+            # Publish shutdown before WebSocket and lifespan work can delay
+            # cleanup of the one-file process under the host's job object.
+            clear_owned_runtime_records()
+        try:
+            await runtime_app.state.shutdown_active_sockets()
+        finally:
+            server.should_exit = True
 
     def schedule_shutdown() -> None:
         nonlocal shutdown_started
@@ -2449,14 +2469,7 @@ async def run_server(arguments: argparse.Namespace) -> int:
         ).start()
 
     def cleanup_runtime() -> None:
-        state_cleared = clear_runtime_state(
-            runtime_state_file,
-            expected_pid=os.getpid(),
-            expected_port=actual_port,
-            expected_instance_token=instance_token,
-        )
-        if state_cleared:
-            clear_runtime_port(runtime_port_file, actual_port)
+        clear_owned_runtime_records()
         _stop_overlay_process(runtime_app)
 
     atexit.register(cleanup_runtime)
