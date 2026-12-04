@@ -19,6 +19,8 @@ ROOT = Path(__file__).resolve().parents[2]
 HEX_TOKEN = re.compile(r"\b[0-9a-f]{7,40}\b")
 # Public upstream pin (Mimi) that may legitimately appear on a new line.
 PUBLIC_HASH_ALLOWLIST = {"bce7164"}
+# Public Common Controls v6 assembly identity used by Windows, scoped to its manifest.
+COMMON_CONTROLS_PUBLIC_KEY_TOKEN = "6595b64144ccf1df"
 PRIVATE_TAG = re.compile(
     r"(?:post-fix-OVERLAY-RESIZE|post-fix-R18|post-fix-R155S|"
     r"checkpoint-r18|checkpoint-r155|checkpoint-r16|"
@@ -91,6 +93,14 @@ def is_reachable_commit_token(token: str, reachable_hashes: set[str]) -> bool:
     return any(commit.startswith(token) for commit in reachable_hashes)
 
 
+def remove_manifest_public_token(path: str, added: str) -> str:
+    if path == "src-tauri/windows.manifest":
+        attribute = f'publicKeyToken="{COMMON_CONTROLS_PUBLIC_KEY_TOKEN}"'
+        if added.strip() == attribute:
+            return ""
+    return added
+
+
 def scan(range_spec: str) -> list[str]:
     findings: list[str] = []
     current_file = ""
@@ -108,7 +118,7 @@ def scan(range_spec: str) -> list[str]:
         added = line[1:]
         if current_file in DETECTION_PATTERN_FILES:
             continue
-        for token in HEX_TOKEN.findall(added):
+        for token in HEX_TOKEN.findall(remove_manifest_public_token(current_file, added)):
             if not token.strip("0"):
                 # GitHub uses an all-zero SHA in first-push event payloads.
                 continue

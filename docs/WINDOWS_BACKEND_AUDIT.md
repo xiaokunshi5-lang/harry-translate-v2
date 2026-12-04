@@ -105,11 +105,11 @@ DeepSeek 补充复核复现了验证器模块冲突。当前代理入口的 Deep
 | 范围 | 本机结果 |
 | --- | --- |
 | Tauri x64 | MSVC Rust 测试 33 项通过。Common Controls v6 manifest 修复了测试程序装载失败。Windows 使用独立 NSIS 配置，macOS 仍使用原有的私有菜单和窗口能力配置。 |
-| Python Windows 门禁 | 集成提交 `3f3d72f` 全量 345 通过、8 跳过、6 取消选择。平台脚本夹具和锁定 MSVC 工具链已接入 CI。 |
+| Python Windows 门禁 | 早期集成候选的全量 345 通过、8 跳过、6 取消选择。平台脚本夹具和锁定 MSVC 工具链已接入 CI。 |
 | 持久化与 ACL | Windows 定向覆盖保护 DACL、现存文件收紧、原子替换与目录边界。联同 WASAPI 定向测试 32 通过，系统未授予创建文件符号链接权限，相关用例跳过。 |
 | 打包输入 | 发布收集脚本按版本选择 NSIS 安装器和便携 ZIP，并支持自定义 `CARGO_TARGET_DIR`。回放先后返回 1、0、1，回滚恢复基线文件哈希。Windows 构建缺少 WASAPI 依赖时会失败。 |
-| 安装与数据 | `e4aefab` 的 NSIS 和便携包均在 Windows 11 x64 26200 启动。HTTP 200、运行记录 PID 和 `LOCALAPPDATA/HARRY Translate Data` 一致。通过实际 Win32 菜单退出，进程返回 0 并清除端口／运行记录。静默卸载清除安装程序和注册表条目并保留测试用户数据。 |
+| 安装与数据 | 本机候选的 NSIS 和便携包均在 Windows 11 x64 26200 启动。HTTP 200、运行记录 PID 和 `LOCALAPPDATA/HARRY Translate Data` 一致。通过实际 Win32 菜单退出，进程返回 0 并清除端口／运行记录。静默卸载清除安装程序和注册表条目并保留测试用户数据。 |
 | 异常退出与重启 | 便携宿主被强制终止后，两个 PyInstaller 进程都退出，无关探针进程仍存活。重启返回 HTTP 200，使用新的 PID 和实例令牌。本项覆盖已就绪宿主。 |
-| WASAPI | `e4aefab` 打包内包含 `pyaudiowpatch` 和 x64 原生扩展。修正能力检测后，安装版和便携版的音频设备接口均返回 `wasapi` 和 `loopback=true`。硬件探针验证 16kHz、50ms、1600 字节帧和回环流恢复。 |
+| WASAPI | 本机候选的打包产物内包含 `pyaudiowpatch` 和 x64 原生扩展。修正能力检测后，安装版和便携版的音频设备接口均返回 `wasapi` 和 `loopback=true`。硬件探针验证 16kHz、50ms、1600 字节帧和回环流恢复。 |
 
 剩余受阻或待验证项包括 Windows 10 x64、物理麦克风录音、双音源及设备热插拔、升级和 SmartScreen 冷启动，以及当前候选的远程 macOS arm64 和发布门禁。此次 NSIS 测试为同机单用户安装。阶段一项目基线的已知失败、CI 结果和后续候选验收各自独立记录。

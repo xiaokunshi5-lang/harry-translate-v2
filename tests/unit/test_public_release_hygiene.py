@@ -80,6 +80,12 @@ class PublicReleaseHygieneTests(unittest.TestCase):
             capture_output=True,
             check=True,
         ).stdout.strip()
+        manifest = "src-tauri/windows.manifest"
+        public_token = f'        publicKeyToken="{module.COMMON_CONTROLS_PUBLIC_KEY_TOKEN}"'
+        self.assertEqual(module.remove_manifest_public_token(manifest, public_token), "")
+        self.assertEqual(module.remove_manifest_public_token("other.xml", public_token), public_token)
+        extra = public_token + " extra"
+        self.assertEqual(module.remove_manifest_public_token(manifest, extra), extra)
         reachable = module.reachable_commit_hashes()
         self.assertTrue(module.is_reachable_commit_token(head[:12], reachable))
         self.assertFalse(
