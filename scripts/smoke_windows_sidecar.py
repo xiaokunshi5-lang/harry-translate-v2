@@ -34,7 +34,8 @@ def verify_sidecar(binary: Path) -> None:
         environment.pop(key, None)
     opener = build_opener(ProxyHandler({}))
     with tempfile.TemporaryDirectory(prefix="harry-windows-sidecar-") as temporary:
-        root = Path(temporary)
+        # The Sidecar reports a resolved path, including when TEMP is a junction.
+        root = Path(temporary).resolve(strict=True)
         runtime = root / "runtime" / "runtime_port"
         state = runtime.with_name("runtime_state.json")
         command = [
@@ -53,8 +54,10 @@ def verify_sidecar(binary: Path) -> None:
                     health = json.load(response)
                     if response.status != 200 or health["status"] != "ok":
                         raise RuntimeError("packed Sidecar health request failed")
-                if health["pid"] != ready["pid"] or Path(health["project_root"]) != root:
-                    raise RuntimeError("packed Sidecar identity or data directory does not match")
+                if health["pid"] != ready["pid"]:
+                    raise RuntimeError("packed Sidecar health PID does not match the ready record")
+                if Path(health["project_root"]) != root:
+                    raise RuntimeError("packed Sidecar health data directory does not match the disposable root")
                 if not runtime.is_file() or not state.is_file():
                     raise RuntimeError("packed Sidecar did not publish runtime records")
                 process.stdin.close()
