@@ -34,6 +34,7 @@ STAGE_INPUTS: dict[int, dict[str, str]] = {
 }
 STAGE_ROUNDS = {1: ("R01", "R02")}
 WINDOWS_EOL_SUFFIXES = {".cmd", ".ps1"}
+WINDOWS_PACKAGE_TEXT_SUFFIXES = {".cmd", ".bat", ".ps1"}
 
 
 class BuildFailure(RuntimeError):
@@ -51,6 +52,19 @@ def git(*arguments: str) -> str:
     if result.returncode != 0:
         raise BuildFailure(result.stderr.strip() or f"git {' '.join(arguments)} failed")
     return result.stdout.strip()
+
+
+def git_bytes(*arguments: str) -> bytes:
+    result = subprocess.run(
+        ("git", *arguments),
+        cwd=ROOT,
+        capture_output=True,
+        check=False,
+    )
+    if result.returncode != 0:
+        message = result.stderr.decode("utf-8", errors="replace").strip()
+        raise BuildFailure(message or f"git {' '.join(arguments)} failed")
+    return result.stdout
 
 
 def sha256_bytes(payload: bytes) -> str:
@@ -150,6 +164,22 @@ def zip_timestamp(commit_time: datetime) -> tuple[int, int, int, int, int, int]:
     return value
 
 
+def normalize_package_text(relative: str, payload: bytes) -> bytes:
+    if Path(relative).suffix.lower() not in WINDOWS_PACKAGE_TEXT_SUFFIXES:
+        return payload
+    if payload.startswith(b"\xef\xbb\xbf"):
+        payload = payload[3:]
+    return payload.replace(b"\r\n", b"\n").replace(b"\r", b"\n").replace(b"\n", b"\r\n")
+
+
+def read_commit_input(resolved: str, relative: str) -> bytes:
+    try:
+        payload = git_bytes("cat-file", "blob", f"{resolved}:{relative}")
+    except BuildFailure as error:
+        raise BuildFailure(f"missing validation input at {resolved}: {relative}") from error
+    return normalize_package_text(relative, payload)
+
+
 def build_archive(stage: int, output: Path, source_commit: str) -> tuple[str, int]:
     inputs = stage_inputs(stage)
     required_clean = git("status", "--porcelain")
@@ -166,7 +196,7 @@ def build_archive(stage: int, output: Path, source_commit: str) -> tuple[str, in
         for destination, source in inputs.items():
             target = package_root / destination
             target.parent.mkdir(parents=True, exist_ok=True)
-            target.write_bytes((ROOT / source).read_bytes())
+            target.write_bytes(read_commit_input(resolved, source))
 
         write_json(
             package_root / "BUILD-METADATA.json",

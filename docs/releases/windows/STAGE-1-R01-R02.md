@@ -9,6 +9,8 @@ This candidate integrates the stage changes with the current repository
 layout. Its package records the source commit in `BUILD-METADATA.json`.
 The builder requires `--source-commit` to resolve to the checked-out `HEAD`
 so a package cannot record the SHA of a different checkout.
+The builder reads payload files from the resolved Git commit and normalizes
+Windows script line endings for the verifier.
 The draft PR stage card will record the candidate, package and Windows report
 hashes, together with Windows Runner, macOS regression, independent acceptance
 and user acceptance status. Earlier evidence applies to its original source

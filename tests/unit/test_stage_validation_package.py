@@ -6,6 +6,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+import zipfile
 from pathlib import Path
 from unittest import mock
 
@@ -40,6 +41,72 @@ class StageValidationPackageTests(unittest.TestCase):
                 self.assertFalse(payload.startswith(b"\xef\xbb\xbf"))
                 self.assertIn(b"\r\n", payload)
                 self.assertIsNone(re.search(rb"(?<!\r)\n", payload))
+
+    @staticmethod
+    def git_metadata(commit: str) -> dict[tuple[str, ...], str]:
+        return {
+            ("status", "--porcelain"): "",
+            ("rev-parse", "--verify", f"{commit}^{{commit}}"): commit,
+            ("show", "-s", "--format=%ct", commit): "0",
+            ("show", "-s", "--format=%cI", commit): "1970-01-01T00:00:00Z",
+            ("rev-parse", "--verify", "HEAD^{commit}"): commit,
+            ("rev-parse", "--abbrev-ref", "HEAD"): "windows/stage-test",
+        }
+
+    def test_archive_reads_inputs_from_resolved_commit(self) -> None:
+        commit = "3" * 40
+        inputs = builder.stage_inputs(1)
+        committed: dict[str, bytes] = {}
+        for destination in inputs:
+            ending = "\r\n" if Path(destination).suffix.lower() in {".cmd", ".bat", ".ps1"} else "\n"
+            committed[destination] = f"committed:{destination}{ending}".encode("utf-8")
+        blob_results = {
+            ("cat-file", "blob", f"{commit}:{source}"): committed[destination]
+            for destination, source in inputs.items()
+        }
+        git_results = self.git_metadata(commit)
+        with tempfile.TemporaryDirectory() as temp_dir:
+            output = Path(temp_dir) / "validation.zip"
+            with mock.patch.object(builder, "git", side_effect=lambda *args: git_results[args]):
+                with mock.patch.object(
+                    builder, "git_bytes", side_effect=lambda *args: blob_results[args]
+                ):
+                    builder.build_archive(1, output, commit)
+            with zipfile.ZipFile(output) as archive:
+                for destination, payload in committed.items():
+                    with self.subTest(path=destination):
+                        self.assertEqual(archive.read(destination), payload)
+
+    def test_archive_normalizes_windows_text_inputs(self) -> None:
+        commit = "4" * 40
+        inputs = builder.stage_inputs(1)
+        normalized_suffixes = {".cmd", ".bat", ".ps1"}
+        blob_results: dict[tuple[str, ...], bytes] = {}
+        expected: dict[str, bytes] = {}
+        for destination, source in inputs.items():
+            if Path(destination).suffix.lower() in normalized_suffixes:
+                payload = b"\xef\xbb\xbfalpha\nbeta\rgamma\r\ndelta"
+                expected[destination] = b"alpha\r\nbeta\r\ngamma\r\ndelta"
+            else:
+                payload = b"plain\ncontent\r\n"
+                expected[destination] = payload
+            blob_results[("cat-file", "blob", f"{commit}:{source}")] = payload
+        self.assertEqual(
+            {Path(destination).suffix.lower() for destination in expected} & normalized_suffixes,
+            normalized_suffixes,
+        )
+        git_results = self.git_metadata(commit)
+        with tempfile.TemporaryDirectory() as temp_dir:
+            output = Path(temp_dir) / "validation.zip"
+            with mock.patch.object(builder, "git", side_effect=lambda *args: git_results[args]):
+                with mock.patch.object(
+                    builder, "git_bytes", side_effect=lambda *args: blob_results[args]
+                ):
+                    builder.build_archive(1, output, commit)
+            with zipfile.ZipFile(output) as archive:
+                for destination, payload in expected.items():
+                    with self.subTest(path=destination):
+                        self.assertEqual(archive.read(destination), payload)
 
     def test_validation_builder_check_passes(self) -> None:
         result = subprocess.run(
