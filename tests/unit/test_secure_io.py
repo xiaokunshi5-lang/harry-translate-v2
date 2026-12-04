@@ -11,6 +11,11 @@ from tempfile import TemporaryDirectory
 from unittest.mock import patch
 
 from app.secure_io import (
+    WindowsAclEntry,
+    WindowsAclSnapshot,
+    _ADMINISTRATORS_SID,
+    _FILE_ALL_ACCESS,
+    _LOCAL_SYSTEM_SID,
     atomic_write_text,
     secure_file,
     windows_acl_snapshot,
@@ -25,9 +30,41 @@ class SecureIoTests(unittest.TestCase):
             self.assertTrue(windows_private_acl(path))
             snapshot = windows_acl_snapshot(path)
             self.assertTrue(snapshot.protected)
+            self.assertTrue(snapshot.owner_sid)
             self.assertFalse(any(entry.inherited for entry in snapshot.entries))
         else:
             self.assertEqual(stat.S_IMODE(path.stat().st_mode), 0o600)
+
+
+    def _snapshot_with_owner(
+        self,
+        owner_sid: str,
+        current_sid: str,
+        *,
+        local_system_ace: bool = False,
+    ) -> WindowsAclSnapshot:
+        entries = [
+            WindowsAclEntry(
+                sid=current_sid,
+                access_mask=_FILE_ALL_ACCESS,
+                ace_type=0,
+                inherited=False,
+            )
+        ]
+        if local_system_ace:
+            entries.append(
+                WindowsAclEntry(
+                    sid=_LOCAL_SYSTEM_SID,
+                    access_mask=_FILE_ALL_ACCESS,
+                    ace_type=0,
+                    inherited=False,
+                )
+            )
+        return WindowsAclSnapshot(
+            protected=True,
+            entries=tuple(entries),
+            owner_sid=owner_sid,
+        )
 
     def test_atomic_write_creates_private_file(self) -> None:
         with TemporaryDirectory() as temp:
@@ -75,6 +112,96 @@ class SecureIoTests(unittest.TestCase):
             self.assertEqual(path.read_text(encoding="utf-8"), "original\n")
             self.assertEqual(list(directory.glob("*.tmp")), [])
             self.assertNotIn("must-not-be-written", "".join(p.read_text() for p in directory.iterdir()))
+
+
+    @unittest.skipUnless(os.name == "nt", "Windows ACL test")
+    def test_snapshot_records_actual_owner_sid(self) -> None:
+        with TemporaryDirectory() as temp:
+            path = Path(temp) / "private.txt"
+            atomic_write_text(path, "secret\n")
+            snapshot = windows_acl_snapshot(path)
+            self.assertTrue(snapshot.owner_sid.startswith("S-1-"))
+            self.assertTrue(windows_private_acl(path))
+
+    @unittest.skipUnless(os.name == "nt", "Windows ACL test")
+    def test_private_acl_owner_boundaries(self) -> None:
+        current = "S-1-5-21-111111111-222222222-333333333-1001"
+        other = "S-1-5-21-111111111-222222222-333333333-2002"
+        cases = (
+            (current, True),
+            (_ADMINISTRATORS_SID, True),
+            (other, False),
+            ("", False),
+        )
+        for owner_sid, expected in cases:
+            with self.subTest(owner_sid=owner_sid):
+                snapshot = self._snapshot_with_owner(owner_sid, current)
+                with (
+                    patch("app.secure_io.windows_acl_snapshot", return_value=snapshot),
+                    patch("app.secure_io._current_user_sid_string", return_value=current),
+                ):
+                    self.assertIs(windows_private_acl("ignored"), expected)
+                    self.assertIs(windows_owner_only_acl("ignored"), expected)
+
+    @unittest.skipUnless(os.name == "nt", "Windows ACL test")
+    def test_private_acl_local_system_owner_boundary(self) -> None:
+        current = "S-1-5-21-111111111-222222222-333333333-1001"
+        snapshot = self._snapshot_with_owner(
+            _LOCAL_SYSTEM_SID,
+            current,
+            local_system_ace=True,
+        )
+        with (
+            patch("app.secure_io.windows_acl_snapshot", return_value=snapshot),
+            patch("app.secure_io._current_user_sid_string", return_value=current),
+        ):
+            self.assertTrue(windows_private_acl("ignored"))
+            self.assertFalse(
+                windows_private_acl("ignored", allow_local_system=False)
+            )
+            self.assertFalse(windows_owner_only_acl("ignored"))
+
+    @unittest.skipUnless(os.name == "nt", "Windows ACL test")
+    def test_secure_file_fails_closed_for_untrusted_owner(self) -> None:
+        current = "S-1-5-21-111111111-222222222-333333333-1001"
+        other = "S-1-5-21-111111111-222222222-333333333-2002"
+        with TemporaryDirectory() as temp:
+            path = Path(temp) / "private.txt"
+            path.write_text("original\n", encoding="utf-8")
+            with (
+                patch(
+                    "app.secure_io._get_security_info",
+                    return_value=(None, None, 0, other),
+                ),
+                patch("app.secure_io._current_user_sid_string", return_value=current),
+                patch("app.secure_io._kernel32.LocalFree", return_value=None),
+            ):
+                with self.assertRaises(OSError) as caught:
+                    secure_file(path)
+            self.assertEqual(caught.exception.errno, errno.EPERM)
+            self.assertEqual(path.read_text(encoding="utf-8"), "original\n")
+
+    @unittest.skipUnless(os.name == "nt", "Windows ACL test")
+    def test_atomic_write_fails_closed_for_untrusted_existing_owner(self) -> None:
+        current = "S-1-5-21-111111111-222222222-333333333-1001"
+        other = "S-1-5-21-111111111-222222222-333333333-2002"
+        with TemporaryDirectory() as temp:
+            directory = Path(temp)
+            path = directory / "private.txt"
+            path.write_text("original\n", encoding="utf-8")
+            with (
+                patch(
+                    "app.secure_io._get_security_info",
+                    return_value=(None, None, 0, other),
+                ),
+                patch("app.secure_io._current_user_sid_string", return_value=current),
+                patch("app.secure_io._kernel32.LocalFree", return_value=None),
+            ):
+                with self.assertRaises(OSError) as caught:
+                    atomic_write_text(path, "replacement\n")
+            self.assertEqual(caught.exception.errno, errno.EPERM)
+            self.assertEqual(path.read_text(encoding="utf-8"), "original\n")
+            self.assertEqual(list(directory.glob("*.tmp")), [])
 
     @unittest.skipUnless(os.name == "nt", "Windows ACL test")
     def test_explicit_local_system_acl_is_preserved(self) -> None:

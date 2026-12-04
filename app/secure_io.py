@@ -4,7 +4,9 @@ POSIX files use mode ``0600``.  Windows has no equivalent meaning for
 ``chmod(0600)``; it uses a protected DACL containing the current user, plus an
 explicit LocalSystem allow ACE only when the existing target already had one.
 Inherited and broad-principal grants are removed.  The DACL is applied to the
-temporary file *before* secret or transcript content is written.
+temporary file *before* secret or transcript content is written.  The owner SID
+is measured and must be the current user, Administrators, or (when compatibility
+is allowed) LocalSystem; other owners fail closed.
 """
 
 from __future__ import annotations
@@ -22,6 +24,7 @@ from typing import Any
 FILE_ATTRIBUTE_REPARSE_POINT = 0x00000400
 _FILE_ALL_ACCESS = 0x001F01FF
 _LOCAL_SYSTEM_SID = "S-1-5-18"
+_ADMINISTRATORS_SID = "S-1-5-32-544"
 
 
 @dataclass(frozen=True, slots=True)
@@ -36,10 +39,11 @@ class WindowsAclEntry:
 
 @dataclass(frozen=True, slots=True)
 class WindowsAclSnapshot:
-    """Read-only view of a Windows DACL for verification and tests."""
+    """Read-only view of a Windows owner and DACL for verification and tests."""
 
     protected: bool
     entries: tuple[WindowsAclEntry, ...]
+    owner_sid: str = ""
 
 
 def _is_reparse_point(path: Path) -> bool:
@@ -206,19 +210,30 @@ def _fsync_directory(path: Path) -> None:
 
 
 def windows_acl_snapshot(path: Path | str) -> WindowsAclSnapshot:
-    """Return a basic-ACE view of *path* for tests and diagnostics."""
+    """Return an owner-SID and basic-ACE view of *path* for tests and diagnostics."""
 
     if os.name != "nt":
         raise OSError(errno.ENOTSUP, "Windows ACLs are only available on Windows")
     return _windows_acl_snapshot(Path(path))
 
 
-def windows_private_acl(path: Path | str, *, allow_local_system: bool = True) -> bool:
-    """True when the protected DACL matches the private-data contract.
+def _owner_allowed(owner_sid: str, current_sid: str, *, allow_local_system: bool) -> bool:
+    """Accept normal user, elevated administrator, and optional LocalSystem owners."""
 
-    The current user must have full control.  No inherited or broad-principal
-    ACEs are allowed.  LocalSystem is accepted only when
-    ``allow_local_system`` is true and the ACE itself is explicit.
+    if not owner_sid:
+        return False
+    if owner_sid == current_sid or owner_sid == _ADMINISTRATORS_SID:
+        return True
+    return allow_local_system and owner_sid == _LOCAL_SYSTEM_SID
+
+
+def windows_private_acl(path: Path | str, *, allow_local_system: bool = True) -> bool:
+    """True when the owner and protected DACL match the private-data contract.
+
+    The owner must be the current user, Administrators, or LocalSystem when
+    ``allow_local_system`` is true.  The current user must have full control.
+    No inherited or broad-principal ACEs are allowed.  LocalSystem is accepted
+    as an ACE only when ``allow_local_system`` is true and the ACE is explicit.
     """
 
     if os.name != "nt":
@@ -227,6 +242,8 @@ def windows_private_acl(path: Path | str, *, allow_local_system: bool = True) ->
     if not snapshot.protected or not snapshot.entries:
         return False
     sid = _current_user_sid_string()
+    if not _owner_allowed(snapshot.owner_sid, sid, allow_local_system=allow_local_system):
+        return False
     seen_current = False
     for entry in snapshot.entries:
         if entry.inherited:
@@ -247,7 +264,11 @@ def windows_private_acl(path: Path | str, *, allow_local_system: bool = True) ->
 
 
 def windows_owner_only_acl(path: Path | str) -> bool:
-    """True when the DACL is protected and grants only the current user."""
+    """True when the owner is trusted and the DACL grants only the current user.
+
+    Administrators owners are accepted for elevated installs.  LocalSystem
+    owners and ACEs are rejected by this stricter compatibility boundary.
+    """
 
     if os.name != "nt":
         return False
@@ -260,6 +281,7 @@ def windows_owner_only_acl(path: Path | str) -> bool:
 
 _ACCESS_ALLOWED_ACE_TYPE = 0
 _ACCESS_DENIED_ACE_TYPE = 1
+_OWNER_SECURITY_INFORMATION = 0x00000001
 _DACL_SECURITY_INFORMATION = 0x00000004
 _PROTECTED_DACL_SECURITY_INFORMATION = 0x80000000
 _INHERITED_ACE = 0x10
@@ -427,8 +449,8 @@ def _current_user_sid_string() -> str:
         _kernel32.CloseHandle(token)
 
 
-def _get_security_info(path: Path) -> tuple[Any, Any, Any]:
-    """Return (security_descriptor, dacl, control_bits). Caller frees SD."""
+def _get_security_info(path: Path) -> tuple[Any, Any, Any, str]:
+    """Return (security_descriptor, dacl, control_bits, owner_sid). Caller frees SD."""
 
     descriptor = ctypes.c_void_p()
     owner = ctypes.c_void_p()
@@ -438,7 +460,7 @@ def _get_security_info(path: Path) -> tuple[Any, Any, Any]:
     result = _advapi32.GetNamedSecurityInfoW(
         os.fspath(path),
         _SE_FILE_OBJECT,
-        _DACL_SECURITY_INFORMATION,
+        _OWNER_SECURITY_INFORMATION | _DACL_SECURITY_INFORMATION,
         ctypes.byref(owner),
         ctypes.byref(group),
         ctypes.byref(dacl),
@@ -455,7 +477,12 @@ def _get_security_info(path: Path) -> tuple[Any, Any, Any]:
     ):
         _kernel32.LocalFree(descriptor)
         raise _windows_error()
-    return descriptor, dacl, control.value
+    try:
+        owner_sid = _sid_to_string(owner) if owner.value else ""
+    except Exception:
+        _kernel32.LocalFree(descriptor)
+        raise
+    return descriptor, dacl, control.value, owner_sid
 
 
 def _iter_aces(dacl: Any) -> list[tuple[int, bytes, Any, int]]:
@@ -488,7 +515,7 @@ def _iter_aces(dacl: Any) -> list[tuple[int, bytes, Any, int]]:
 def _windows_acl_snapshot(path: Path) -> WindowsAclSnapshot:
     assert_safe_regular_target(path)
     assert_safe_parent_path(path)
-    descriptor, dacl, control = _get_security_info(path)
+    descriptor, dacl, control, owner_sid = _get_security_info(path)
     try:
         entries: list[WindowsAclEntry] = []
         for ace_type, raw, sid_pointer, flags in _iter_aces(dacl):
@@ -503,6 +530,7 @@ def _windows_acl_snapshot(path: Path) -> WindowsAclSnapshot:
         return WindowsAclSnapshot(
             protected=bool(control & _SE_DACL_PROTECTED),
             entries=tuple(entries),
+            owner_sid=owner_sid,
         )
     finally:
         _kernel32.LocalFree(descriptor)
@@ -527,9 +555,15 @@ def _has_explicit_local_system(dacl: Any) -> bool:
 
 def _set_windows_private_acl(path: Path, *, template: Path | None) -> None:
     source = template or path
-    source_descriptor, source_dacl, _control = _get_security_info(source)
+    source_descriptor, source_dacl, _control, source_owner_sid = _get_security_info(source)
     try:
         current_sid = _current_user_sid_string()
+        if not _owner_allowed(source_owner_sid, current_sid, allow_local_system=True):
+            raise OSError(
+                errno.EPERM,
+                "refusing to secure a file with an untrusted owner SID",
+                source_owner_sid,
+            )
         sddl = f"D:P(A;;FA;;;{current_sid})"
         if current_sid != _LOCAL_SYSTEM_SID and _has_explicit_local_system(source_dacl):
             sddl += f"(A;;FA;;;{_LOCAL_SYSTEM_SID})"
