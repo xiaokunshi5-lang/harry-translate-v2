@@ -4,6 +4,8 @@
 //! follow patterns from MIT `HiMeditator/auto-caption` (`CaptionEngine.ts`)
 //! and MIT `phuc-nt/my-translator` (`ExitRequested` cleanup).
 
+#[cfg(windows)]
+use crate::windows_job::JobObject;
 use parking_lot::Mutex;
 use serde::{Deserialize, Serialize};
 use std::io::{BufRead, BufReader, Read, Write};
@@ -21,6 +23,7 @@ use {std::os::windows::process::CommandExt, tauri::Manager};
 const HEALTH_TIMEOUT: Duration = Duration::from_secs(10);
 const FAST_HEALTH_INTERVAL: Duration = Duration::from_millis(25);
 const GRACEFUL_EXIT_TIMEOUT: Duration = Duration::from_millis(1500);
+#[cfg(unix)]
 const SIGTERM_EXIT_TIMEOUT: Duration = Duration::from_millis(300);
 const ATTACHED_HEALTH_INTERVAL: Duration = Duration::from_millis(500);
 const ATTACHED_HEALTH_FAILURE_LIMIT: u32 = 3;
@@ -385,6 +388,17 @@ pub fn wait_for_health(port: u16, timeout: Duration) -> Result<(), SidecarError>
     Err(SidecarError::HealthTimeout(timeout))
 }
 
+fn wait_for_child_exit(child: &mut Child, timeout: Duration) -> bool {
+    let deadline = Instant::now() + timeout;
+    while Instant::now() < deadline {
+        if let Ok(Some(_)) = child.try_wait() {
+            return true;
+        }
+        thread::sleep(Duration::from_millis(25));
+    }
+    false
+}
+
 fn send_http_shutdown(port: u16) {
     let addr: SocketAddr = ([127, 0, 0, 1], port).into();
     if let Ok(mut stream) = TcpStream::connect_timeout(&addr, Duration::from_millis(250)) {
@@ -396,6 +410,34 @@ fn send_http_shutdown(port: u16) {
     }
 }
 
+#[cfg(windows)]
+fn spawn_owned_sidecar(command: &mut Command) -> Result<(Child, JobObject), SidecarError> {
+    let job = JobObject::new_kill_on_close().map_err(|error| {
+        SidecarError::SpawnFailed(format!("failed to create sidecar job object: {error}"))
+    })?;
+    let mut child = command
+        .spawn()
+        .map_err(|error| SidecarError::SpawnFailed(error.to_string()))?;
+    // Close the CreateProcess/AssignProcessToJobObject race: a bootloader that
+    // already exited owns nothing, and assigning a terminated process fails
+    // with ERROR_ACCESS_DENIED. Report the real condition instead of a job
+    // error so the caller can treat it as an early exit.
+    if let Ok(Some(status)) = child.try_wait() {
+        return Err(SidecarError::ExitedEarly(status.code()));
+    }
+    if let Err(error) = job.assign_child(&child) {
+        if let Ok(Some(status)) = child.try_wait() {
+            return Err(SidecarError::ExitedEarly(status.code()));
+        }
+        let _ = child.kill();
+        let _ = child.wait();
+        return Err(SidecarError::SpawnFailed(format!(
+            "failed to assign sidecar to job object: {error}"
+        )));
+    }
+    Ok((child, job))
+}
+
 pub struct PythonSidecarManager {
     project_root: PathBuf,
     resource_dir: Option<PathBuf>,
@@ -403,6 +445,8 @@ pub struct PythonSidecarManager {
     endpoint: Arc<Mutex<Option<SidecarEndpoint>>>,
     shutting_down: Arc<AtomicBool>,
     owns_child: AtomicBool,
+    #[cfg(windows)]
+    job: Arc<Mutex<Option<JobObject>>>,
 }
 
 impl PythonSidecarManager {
@@ -414,6 +458,8 @@ impl PythonSidecarManager {
             endpoint: Arc::new(Mutex::new(None)),
             shutting_down: Arc::new(AtomicBool::new(false)),
             owns_child: AtomicBool::new(false),
+            #[cfg(windows)]
+            job: Arc::new(Mutex::new(None)),
         }
     }
 
@@ -446,6 +492,8 @@ impl PythonSidecarManager {
             self.shutdown_owned_child();
         }
         self.shutting_down.store(false, Ordering::SeqCst);
+        #[cfg(windows)]
+        self.terminate_owned_job(0);
 
         let port = reserve_free_port()?;
         let runtime_port_file = self.project_root.join(".agents").join("runtime_port");
@@ -477,9 +525,16 @@ impl PythonSidecarManager {
 
         #[cfg(windows)]
         command.creation_flags(windows_sys::Win32::System::Threading::CREATE_NO_WINDOW);
+        #[cfg(windows)]
+        let (mut child, job) = spawn_owned_sidecar(&mut command)?;
+        #[cfg(not(windows))]
         let mut child = command
             .spawn()
             .map_err(|error| SidecarError::SpawnFailed(error.to_string()))?;
+        #[cfg(windows)]
+        {
+            *self.job.lock() = Some(job);
+        }
         let pid = child.id();
         let stdout = child.stdout.take();
 
@@ -505,9 +560,13 @@ impl PythonSidecarManager {
                 break;
             }
             if let Ok(Some(status)) = child.try_wait() {
+                #[cfg(windows)]
+                self.terminate_owned_job(1);
                 return Err(SidecarError::ExitedEarly(status.code()));
             }
             if Instant::now() >= deadline {
+                #[cfg(windows)]
+                self.terminate_owned_job(1);
                 let _ = child.kill();
                 let _ = child.wait();
                 return Err(SidecarError::HealthTimeout(HEALTH_TIMEOUT));
@@ -523,6 +582,8 @@ impl PythonSidecarManager {
         let child_ref = Arc::clone(&self.child);
         let endpoint_ref = Arc::clone(&self.endpoint);
         let shutdown_flag = Arc::clone(&self.shutting_down);
+        #[cfg(windows)]
+        let job_ref = Arc::clone(&self.job);
         thread::spawn(move || loop {
             thread::sleep(Duration::from_millis(250));
             if shutdown_flag.load(Ordering::SeqCst) {
@@ -546,6 +607,17 @@ impl PythonSidecarManager {
                 }
             };
             if let Some(code) = exited_code {
+                #[cfg(windows)]
+                {
+                    if let Some(job) = job_ref.lock().take() {
+                        if let Err(error) = job.terminate(1) {
+                            tracing::warn!(
+                                %error,
+                                "failed to terminate sidecar job object after child exit"
+                            );
+                        }
+                    }
+                }
                 *endpoint_ref.lock() = None;
                 if !shutdown_flag.load(Ordering::SeqCst) {
                     if let Some(handle) = app_handle.as_ref() {
@@ -587,6 +659,8 @@ impl PythonSidecarManager {
         if self.child.lock().is_some() {
             self.shutdown_owned_child();
         }
+        #[cfg(windows)]
+        self.terminate_owned_job(0);
         self.shutting_down.store(false, Ordering::SeqCst);
         self.owns_child.store(false, Ordering::SeqCst);
         let endpoint = SidecarEndpoint::from_port(port, Some(expected_identity.pid));
@@ -612,6 +686,8 @@ impl PythonSidecarManager {
         self.shutting_down.store(true, Ordering::SeqCst);
         let port = self.endpoint.lock().take().map(|endpoint| endpoint.port);
         let Some(mut child) = self.child.lock().take() else {
+            #[cfg(windows)]
+            self.terminate_owned_job(0);
             self.owns_child.store(false, Ordering::SeqCst);
             return;
         };
@@ -621,38 +697,47 @@ impl PythonSidecarManager {
             send_http_shutdown(active_port);
         }
 
-        let deadline = Instant::now() + GRACEFUL_EXIT_TIMEOUT;
-        while Instant::now() < deadline {
-            if let Ok(Some(_)) = child.try_wait() {
-                self.owns_child.store(false, Ordering::SeqCst);
-                return;
+        let exited = wait_for_child_exit(&mut child, GRACEFUL_EXIT_TIMEOUT);
+        if !exited {
+            #[cfg(unix)]
+            let exited = {
+                unsafe {
+                    libc::kill(child.id() as libc::pid_t, libc::SIGTERM);
+                }
+                wait_for_child_exit(&mut child, SIGTERM_EXIT_TIMEOUT)
+            };
+            #[cfg(not(unix))]
+            let exited = false;
+            if !exited {
+                let _ = child.kill();
             }
-            thread::sleep(Duration::from_millis(25));
         }
-
-        #[cfg(unix)]
-        unsafe {
-            libc::kill(child.id() as libc::pid_t, libc::SIGTERM);
-        }
-
-        let term_deadline = Instant::now() + SIGTERM_EXIT_TIMEOUT;
-        while Instant::now() < term_deadline {
-            if let Ok(Some(_)) = child.try_wait() {
-                self.owns_child.store(false, Ordering::SeqCst);
-                return;
-            }
-            thread::sleep(Duration::from_millis(25));
-        }
-
-        let _ = child.kill();
         let _ = child.wait();
+
+        // A bootloader can exit while descendants (the overlay child) keep
+        // running. The job owns the whole tree, so reap whatever is left and
+        // release the handle; closing it also reaps late arrivals.
+        #[cfg(windows)]
+        self.terminate_owned_job(0);
         self.owns_child.store(false, Ordering::SeqCst);
+    }
+
+    #[cfg(windows)]
+    fn terminate_owned_job(&self, exit_code: u32) {
+        let job = self.job.lock().take();
+        if let Some(job) = job {
+            if let Err(error) = job.terminate(exit_code) {
+                tracing::warn!(%error, "failed to terminate sidecar job object");
+            }
+        }
     }
 
     pub fn shutdown(&self) {
         self.shutting_down.store(true, Ordering::SeqCst);
         if !self.owns_child.load(Ordering::SeqCst) {
             *self.endpoint.lock() = None;
+            #[cfg(windows)]
+            self.terminate_owned_job(0);
             return;
         }
         self.shutdown_owned_child();
@@ -845,5 +930,82 @@ mod tests {
         assert_eq!(prod_spec.program, resource_bin);
 
         let _ = std::fs::remove_dir_all(&temp);
+    }
+    #[cfg(windows)]
+    #[test]
+    fn windows_sidecar_spawn_assigns_job_and_reaps_descendants_on_close() {
+        let mut command = Command::new("cmd.exe");
+        command
+            .args(["/C", "ping -n 120 127.0.0.1"])
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .creation_flags(windows_sys::Win32::System::Threading::CREATE_NO_WINDOW);
+        let (mut child, job) = spawn_owned_sidecar(&mut command).expect("job-owned child");
+        let deadline = Instant::now() + Duration::from_secs(20);
+        let mut ids = Vec::new();
+        while Instant::now() < deadline {
+            ids = job.process_ids().expect("job process list");
+            if ids.len() >= 2 {
+                break;
+            }
+            thread::sleep(Duration::from_millis(50));
+        }
+        assert!(
+            ids.contains(&child.id()),
+            "job must own the direct child: {ids:?}"
+        );
+        assert!(
+            ids.len() >= 2,
+            "grandchild must inherit job membership: {ids:?}"
+        );
+
+        drop(job);
+        for pid in ids {
+            let deadline = Instant::now() + Duration::from_secs(10);
+            while pid_is_alive(pid) && Instant::now() < deadline {
+                thread::sleep(Duration::from_millis(50));
+            }
+            assert!(!pid_is_alive(pid), "pid {pid} survived sidecar job close");
+        }
+        let _ = child.wait();
+    }
+    #[cfg(windows)]
+    #[test]
+    fn windows_manager_shutdown_reaps_owned_job_tree() {
+        let manager = PythonSidecarManager::new(std::env::temp_dir(), None);
+        let mut command = Command::new("cmd.exe");
+        command
+            .args(["/C", "ping -n 120 127.0.0.1"])
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .creation_flags(windows_sys::Win32::System::Threading::CREATE_NO_WINDOW);
+        let (child, job) = spawn_owned_sidecar(&mut command).expect("job-owned child");
+        let deadline = Instant::now() + Duration::from_secs(20);
+        let mut ids = Vec::new();
+        while Instant::now() < deadline {
+            ids = job.process_ids().expect("job process list");
+            if ids.len() >= 2 {
+                break;
+            }
+            thread::sleep(Duration::from_millis(50));
+        }
+        assert!(ids.len() >= 2, "tree must include a grandchild: {ids:?}");
+        *manager.child.lock() = Some(child);
+        *manager.job.lock() = Some(job);
+        manager.owns_child.store(true, Ordering::SeqCst);
+
+        manager.shutdown();
+
+        for pid in ids {
+            let deadline = Instant::now() + Duration::from_secs(10);
+            while pid_is_alive(pid) && Instant::now() < deadline {
+                thread::sleep(Duration::from_millis(50));
+            }
+            assert!(!pid_is_alive(pid), "pid {pid} survived manager shutdown");
+        }
+        assert!(manager.child.lock().is_none());
+        assert!(!manager.owns_child.load(Ordering::SeqCst));
     }
 }

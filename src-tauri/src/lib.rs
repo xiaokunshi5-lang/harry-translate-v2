@@ -2,6 +2,8 @@
 
 pub mod sidecar;
 pub mod windows;
+#[cfg(windows)]
+pub mod windows_job;
 
 use parking_lot::Mutex;
 use sidecar::PythonSidecarManager;
