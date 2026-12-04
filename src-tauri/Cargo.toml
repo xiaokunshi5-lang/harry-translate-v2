@@ -67,3 +67,6 @@ block2 = "0.6"
 dispatch2 = "0.3"
 tauri-nspanel = "=2.1.1"
 tauri-plugin-single-instance = "=2.4.3"
+
+[target.'cfg(not(target_os = "macos"))'.dependencies]
+tauri-plugin-single-instance = "=2.4.3"

@@ -139,15 +139,17 @@ pub fn run() {
     let sidecar_for_setup = Arc::clone(&sidecar);
     let sidecar_for_events = Arc::clone(&sidecar);
 
-    let app = tauri::Builder::default()
-        .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
+    let builder =
+        tauri::Builder::default().plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
             if should_open_settings() {
                 if let Err(error) = show_and_focus_settings_window(app) {
                     tracing::warn!("secondary launch could not show settings window: {error}");
                 }
             }
-        }))
-        .plugin(tauri_nspanel::init())
+        }));
+    #[cfg(target_os = "macos")]
+    let builder = builder.plugin(tauri_nspanel::init());
+    let app = builder
         .plugin(tauri_plugin_opener::init())
         .menu(build_app_menu)
         .on_menu_event(handle_app_menu_event)
