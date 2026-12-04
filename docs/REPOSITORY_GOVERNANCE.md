@@ -95,8 +95,9 @@ These are findings, not changes made by this repository-governance update:
    and update or remove duplicates deliberately.
 10. **Similar release-template names.**
     `docs/releases/DUAL_PLATFORM_v2.0.md` is the active final-release template;
-    a different retired template with the same basename remains in the W1-W6
-    archive. Use the path, not the basename, when referring to either file.
+    the retired W1-W6 template is named
+    `docs/releases/archive/windows-w1-w6/DUAL_PLATFORM_v2.0-retired-template.md`
+    to distinguish it from the active file.
 
 ## Change Hygiene
 
