@@ -3,6 +3,7 @@ from __future__ import annotations
 import json
 import os
 import subprocess
+import sys
 import unittest
 from pathlib import Path
 
@@ -50,6 +51,7 @@ class DmgGatekeeperSigningReproductionTests(unittest.TestCase):
             source,
         )
 
+    @unittest.skipUnless(sys.platform == "darwin", "the release preparation check requires macOS")
     def test_release_preparation_reports_adhoc_mode_without_blocking(self) -> None:
         environment = os.environ.copy()
         for key in (
@@ -76,10 +78,11 @@ class DmgGatekeeperSigningReproductionTests(unittest.TestCase):
         self.assertIn("notarization mode: none", result.stdout)
         self.assertIn("MACOS-RELEASE-CHECK PASS", result.stdout)
 
+    @unittest.skipUnless(sys.platform == "darwin", "the packaged app verifier requires macOS")
     def test_verifier_reports_secret_free_signature_truth(self) -> None:
         result = subprocess.run(
             [
-                str(ROOT / ".venv-v2" / "bin" / "python"),
+                sys.executable,
                 str(ROOT / "scripts" / "verify_package_smoke.py"),
                 "--check",
             ],

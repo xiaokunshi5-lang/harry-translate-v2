@@ -21,7 +21,7 @@ ROOT = Path(__file__).resolve().parents[2]
 WINDOWS_TARGET = "x86_64-pc-windows-msvc"
 MACOS_TARGET = "aarch64-apple-darwin"
 
-FORBIDDEN_METADATA = {"SHA256SUMS.txt", "BUILD-METADATA.json"}
+FORBIDDEN_METADATA = {"SHA256SUMS.txt"}
 
 
 def read_version() -> str:
@@ -82,6 +82,8 @@ def write_metadata(output: Path, *, platform: str, tag: str, version: str, asset
                 ["git", "rev-parse", "HEAD"],
                 cwd=ROOT,
                 text=True,
+                encoding="utf-8",
+                errors="replace",
                 capture_output=True,
                 check=False,
             ).stdout.strip()
@@ -122,7 +124,10 @@ def combine_checksums(directory: Path) -> Path:
     assets = sorted(
         path
         for path in directory.iterdir()
-        if path.is_file() and path.name not in FORBIDDEN_METADATA and path.suffix != ".sha256"
+        if path.is_file()
+        and path.name not in FORBIDDEN_METADATA
+        and not path.name.startswith("BUILD-METADATA")
+        and path.suffix != ".sha256"
     )
     if not assets:
         raise SystemExit(f"ERROR: no release assets found in {directory}")

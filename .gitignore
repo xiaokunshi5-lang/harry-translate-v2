@@ -22,6 +22,8 @@ venv/
 # macOS and editor metadata
 .DS_Store
 **/.DS_Store
+[Tt]humbs.db
+[Dd]esktop.ini
 .idea/
 .vscode/
 
@@ -33,6 +35,9 @@ __pycache__/
 .mypy_cache/
 .coverage
 htmlcov/
+coverage/
+*.tsbuildinfo
+.vite/
 
 # Frontend and desktop build output
 node_modules/
@@ -66,3 +71,8 @@ config/.*.tmp
 .artifacts/
 screenshots/
 *.log
+*.dmp
+*.stackdump
+npm-debug.log*
+yarn-debug.log*
+pnpm-debug.log*

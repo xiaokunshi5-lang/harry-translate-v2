@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import os
+import shutil
 import subprocess
 import unittest
 from pathlib import Path
@@ -55,7 +56,7 @@ class RepositoryBootstrapLayoutTests(unittest.TestCase):
             with self.subTest(executable=relative):
                 self.assertTrue(os.access(ROOT / relative, os.X_OK))
 
-    def test_ignore_and_line_ending_contract_is_mac_only(self) -> None:
+    def test_ignore_and_line_ending_contract_supports_both_platforms(self) -> None:
         ignore = (ROOT / ".gitignore").read_text(encoding="utf-8")
         attributes = (ROOT / ".gitattributes").read_text(encoding="utf-8")
 
@@ -64,45 +65,50 @@ class RepositoryBootstrapLayoutTests(unittest.TestCase):
             ".venv/",
             ".venv-*/",
             ".DS_Store",
+            "[Tt]humbs.db",
+            "[Dd]esktop.ini",
             "node_modules/",
             "src-tauri/target/",
             ".tmp/",
             "exports/*",
             "config/user_settings.json",
+            "coverage/",
+            "*.dmp",
+            "*.stackdump",
+            "npm-debug.log*",
         ]:
             with self.subTest(ignore=pattern):
                 self.assertIn(pattern, ignore)
 
         self.assertIn("*.command text eol=lf", attributes)
+        self.assertIn("*.ps1 text eol=lf", attributes)
+        self.assertIn("*.bat text eol=crlf", attributes)
         self.assertIn("*.py text eol=lf", attributes)
-        self.assertNotIn("*.bat", attributes)
-        self.assertNotIn("*.ps1", attributes)
 
     def test_shell_scripts_parse(self) -> None:
+        bash = shutil.which("bash")
+        if os.name == "nt" and bash and "WindowsApps" in Path(bash).parts:
+            candidate = Path(os.environ.get("ProgramFiles", "C:/Program Files")) / "Git/bin/bash.exe"
+            bash = str(candidate) if candidate.is_file() else None
+        if bash is None:
+            self.skipTest("a POSIX Bash runtime is not available")
         scripts = sorted((ROOT / "scripts").glob("*.sh"))
         scripts.extend([ROOT / "start.sh", ROOT / "启动同传系统.command"])
         result = subprocess.run(
-            ["bash", "-n", *map(str, scripts)],
+            [bash, "-n", *map(str, scripts)],
             cwd=ROOT,
-            text=True,
+            encoding="utf-8",
+            errors="replace",
             capture_output=True,
         )
         self.assertEqual(result.returncode, 0, result.stderr)
 
-    def test_no_windows_only_entrypoints_were_created(self) -> None:
-        windows_files = [
-            path
-            for path in ROOT.rglob("*")
-            if path.is_file()
-            and ".git" not in path.parts
-            and ".venv" not in path.parts
-            and not any(part.startswith(".venv-") for part in path.parts)
-            and ".tmp" not in path.parts
-            and "node_modules" not in path.parts
-            and "target" not in path.parts
-            and path.suffix.lower() in {".bat", ".ps1"}
-        ]
-        self.assertEqual(windows_files, [])
+    def test_windows_package_job_reports_missing_scripts_before_building(self) -> None:
+        workflow = (ROOT / ".github/workflows/ci.yml").read_text(encoding="utf-8")
+        self.assertIn("Verify Windows packaging scripts", workflow)
+        self.assertIn("package-windows.ps1", workflow)
+        self.assertIn("package-windows-portable.ps1", workflow)
+        self.assertIn("Windows packaging is not implemented yet", workflow)
 
 
 if __name__ == "__main__":

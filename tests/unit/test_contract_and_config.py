@@ -31,7 +31,7 @@ class ContractAndConfigTests(unittest.TestCase):
             check=False,
         )
 
-    def test_contract_is_confirmed_and_has_mac_only_overrides(self) -> None:
+    def test_contract_is_confirmed_and_preserves_mac_baseline(self) -> None:
         self.assertEqual(self.front_matter_value("contract_status"), "CONFIRMED")
         self.assertEqual(self.front_matter_value("confirmed_by"), "user")
         self.assertEqual(self.front_matter_value("perf_critical"), "true")
@@ -73,6 +73,8 @@ class ContractAndConfigTests(unittest.TestCase):
             "ADR-007-rev01-qwen38-spec.md",
             "ADR-008-r095-single-window-wire-budget.md",
             "ADR-009-r10-r12-phase4-closeout.md",
+            "ADR-024-single-repository-multiplatform-scope.md",
+            "ADR-025-multiplatform-release-pipeline.md",
         }
         self.assertTrue(mandatory.issubset({path.name for path in paths}))
         for path in paths:
@@ -153,26 +155,51 @@ class ContractAndConfigTests(unittest.TestCase):
         self.assertNotIn("echo 0", text)
         self.assertNotIn("TEST_CMD=\"\"", text)
 
-    def test_current_docs_have_no_windows_instructions(self) -> None:
-        docs = "\n".join(self.read(name) for name in ["README.md", "INSTALL.md", "TUTORIAL.md"])
-        for forbidden in [
-            "PowerShell",
-            ".venv\\Scripts",
-            "Win + P",
-            "taskkill",
-            "WASAPI",
-            "msvcrt",
-            "NSIS",
-            "WebView2",
-            ".bat",
-            ".ps1",
+    def test_active_project_docs_agree_on_repository_and_platform_state(self) -> None:
+        readme = self.read("README.md")
+        contributing = self.read("CONTRIBUTING.md")
+        agents = self.read("AGENTS.md")
+        docs_index = self.read("docs/README.md")
+        governance = self.read("docs/REPOSITORY_GOVERNANCE.md")
+        release_index = self.read("docs/releases/README.md")
+        for name, text in [
+            ("README.md", readme),
+            ("CONTRIBUTING.md", contributing),
+            ("AGENTS.md", agents),
+            ("docs/README.md", docs_index),
+            ("docs/releases/README.md", release_index),
         ]:
-            with self.subTest(forbidden=forbidden):
-                self.assertNotIn(forbidden, docs)
-        tutorial = self.read("TUTORIAL.md")
-        self.assertIn("./启动同传系统.command --legacy", tutorial)
-        self.assertIn("真实 DashScope", tutorial)
-        self.assertIn("单窗双语", tutorial)
+            with self.subTest(document=name):
+                self.assertIn("R01-R17", text)
+                self.assertNotIn("harry-translate-v2-dev", text)
+        self.assertIn("HARRY Translate V2", readme)
+        self.assertIn("windows/stage-*", contributing)
+        self.assertIn("Windows is not a released product", contributing)
+        self.assertIn("releases/archive/windows-w1-w6", docs_index)
+        self.assertIn("Known Cleanup Debt", governance)
+        self.assertIn("Windows 10/11 x64 device verification", release_index)
+
+    def test_ci_and_release_routes_match_active_branch_and_immutable_release_policy(self) -> None:
+        ci = self.read(".github/workflows/ci.yml")
+        release = self.read(".github/workflows/release.yml")
+        pr = self.read(".github/pull_request_template.md")
+        self.assertIn('"windows/stage-*"', ci)
+        self.assertIn("startsWith(github.head_ref, 'windows/stage-')", ci)
+        self.assertNotIn('"windows/**"', ci)
+        self.assertIn('"v2.0-dual-platform-ready"', release)
+        self.assertIn("--repo xiaokunshi5-lang/harry-translate-v2 \\", release)
+        self.assertNotIn("harry-translate-v2-mac", release)
+        self.assertNotIn("workflow_dispatch", release)
+        self.assertIn("gh release view", release)
+        self.assertIn("already exists", release)
+        self.assertIn("gh release create", release)
+        self.assertIn("BUILD-METADATA-windows.json", release)
+        self.assertIn("BUILD-METADATA-macos.json", release)
+        self.assertNotIn("gh release edit", release)
+        self.assertNotIn("--clobber", release)
+        self.assertIn("physical", pr)
+        self.assertIn("Windows evidence status", pr)
+        self.assertNotIn("W1 / W2 / W3", pr)
 
 
 if __name__ == "__main__":

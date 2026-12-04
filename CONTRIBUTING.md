@@ -1,76 +1,64 @@
 # Contributing
 
-## Before Changing Code
+This is the single source repository for HARRY Translate V2. The accepted
+macOS release is `v2.0-r18.1-ready` (application version `0.2.1`). Windows work
+starts from that source tree and follows the supplied R01-R17 plan in seven
+stages. Windows is not a released product until the physical-device and user
+acceptance gates are complete.
 
-Read:
+## Start Here
 
-1. `AGENTS.md`
-2. `.agents/PROJECT_CONTRACT.md`
-3. the relevant ADRs in `.agents/decisions/`
-4. `TECHNICAL_ARCHITECTURE.md`
+1. Read `AGENTS.md` for current project state and safety boundaries.
+2. Read `.agents/PROJECT_CONTRACT.md` and only the ADRs relevant to your change.
+3. Use `docs/README.md` as the documentation index and
+   `docs/MULTIPLATFORM_RELEASE.md` for stage/release boundaries.
+4. Do not use archived W1-W6 material as a plan or acceptance source.
+5. See `docs/REPOSITORY_GOVERNANCE.md` for the repository map and deferred
+   structural cleanup; it does not require drive-by refactors.
 
-Historical archives are intentionally kept outside this repository. Do not
-recreate them in the active tree for ordinary development.
+Do not read or commit `.env`, credentials, user settings, logs, exports,
+machine-local artifacts or personal paths. Keep the accepted Mac behavior and
+historical release tags unchanged unless a separately accepted change says
+otherwise.
 
-## Invariants
+## Local Checks
 
-- Keep `MAX_OVERLAY_WINDOWS=1`.
-- Keep one main session and one active upstream Qwen WebSocket.
-- Do not add Token, `usage`, billing or cost fields.
-- Do not add subtitle highlighting, badges or UI sound.
-- Do not restore `useSubtitleTail`.
-- Do not send top-level `turn_detection` for `qwen3.8*`.
-- Do not commit `.env`, real keys, private workspace hostnames, local absolute
-  paths, user settings, exports or logs.
+Use the focused tests for the changed area. The common checks are:
 
-## Development
-
-```bash
-UV_PROJECT_ENVIRONMENT=.venv-v2 uv sync --frozen --python 3.12
-cd frontend && npm ci && npm run typecheck && npm test && npm run build && cd ..
-cargo test --offline --manifest-path src-tauri/Cargo.toml
-.venv-v2/bin/python -m pytest -q tests/
-.venv-v2/bin/python scripts/smoke_e2e.py --mock
+```powershell
+uv sync --frozen --python 3.12
+npm ci --prefix frontend
+npm --prefix frontend run typecheck
+npm --prefix frontend test
+npm --prefix frontend run build
+.venv-v2\Scripts\python.exe -m ruff check app scripts tests switch_key.py
+.venv-v2\Scripts\python.exe -m pytest -q tests/
+.venv-v2\Scripts\python.exe scripts/smoke_e2e.py --mock
+cargo test --manifest-path src-tauri/Cargo.toml
+git diff --check
 ```
 
-Run the focused tests for any area you change. Do not remove or weaken an
-existing assertion to make a change pass.
+On macOS, use `.venv-v2/bin/python` for Python commands. Run platform-specific
+checks on that operating system; CI or mocks do not prove physical-device
+behavior. Never remove or weaken an assertion just to obtain a passing run.
 
-## CI and Releases
+## Branches, Pull Requests, And Releases
 
-- Main development and release repository:
-  `xiaokunshi5-lang/harry-translate-v2`.
-- `xiaokunshi5-lang/harry-translate-v2-dev` is an archive/reference repository
-  for the old private history and the `windows/static-parity-candidate` branch.
-  Do not develop or push daily work there.
-- Create `windows/wN` from the latest `main`, push it, and open a pull request.
-  Merge W1-W6 in order so each round starts from the updated `main`.
-- CI runs frontend checks and hygiene on every pull request. Windows Python/Rust
-  tests and the Windows package job run only for `windows/**` branches and pull
-  requests. The macOS Python/Rust gate is a manual job plus a required local run
-  because GitHub-hosted macOS runners are currently cancelled before assignment
-  for this account. macOS-only Chrome/AppKit tests are not executed on Windows;
-  they are not skipped or weakened.
-- Windows W1-W6 releases are built by GitHub Actions and published as
-  pre-releases. The release process, tags and asset names are documented in
-  [docs/MULTIPLATFORM_RELEASE.md](./docs/MULTIPLATFORM_RELEASE.md).
-- New commits must not add `.env`, user configuration, logs, exports, build
-  artifacts, private commit hashes or personal home paths.
-  `scripts/release/check_public_sanitization.py` guards new additions.
-
-## Pull Requests
-
-Include:
-
-- the user-visible or engineering problem;
-- the chosen root cause and solution;
-- files and invariants affected;
-- exact verification commands and results;
-- known limitations or unresolved risks;
-- confirmation that no secret or local-only artifact is included.
+- `main` is the integration and release branch.
+- Windows work uses the current `windows/stage-*` candidate branch for its
+  authorized stage. Do not revive `windows/wN`, `win-wN-ok`, or a parallel
+  Windows roadmap.
+- PRs must state the problem, change, exact checks and results, platform
+  coverage, remaining risks, and data/security impact.
+- A stage candidate or successful Runner is not Windows physical acceptance.
+  Final integration requires the evidence and explicit acceptance recorded in
+  the current stage process.
+- Only the final dual-platform tag may publish a user Release. Historical tags
+  and Releases are immutable. Never force-push, move tags, overwrite a Release,
+  or use `--clobber` for release assets.
+- Do not push directly to `main`. Publish work on its named branch and use a PR.
 
 ## Licensing
 
-Project-owned code is MIT licensed. New dependencies and reused source must be
-publicly available, locally deployable and license-compatible. Update
-`THIRD_PARTY_NOTICES.md` when adding a dependency or adapted source.
+Use publicly available, locally deployable and license-compatible dependencies.
+Update `THIRD_PARTY_NOTICES.md` when adding a dependency or adapted source.

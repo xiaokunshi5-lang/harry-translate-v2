@@ -45,7 +45,7 @@ class PackageContractTests(unittest.TestCase):
         self.assertTrue((ROOT / "src-tauri" / "Info.plist").is_file())
         self.assertTrue((ROOT / "src-tauri" / "Entitlements.plist").is_file())
 
-    def test_build_and_verification_scripts_are_executable_and_checkable(self) -> None:
+    def test_build_and_verification_scripts_exist(self) -> None:
         for relative in (
             "scripts/package-app.sh",
             "scripts/build_sidecar.py",
@@ -54,8 +54,11 @@ class PackageContractTests(unittest.TestCase):
         ):
             path = ROOT / relative
             self.assertTrue(path.is_file(), relative)
+
+    @unittest.skipUnless(sys.platform == "darwin", "the sidecar check requires Apple Silicon macOS")
+    def test_sidecar_build_check_passes(self) -> None:
         result = subprocess.run(
-            [str(ROOT / "scripts" / "build_sidecar.py"), "--check"],
+            [sys.executable, str(ROOT / "scripts" / "build_sidecar.py"), "--check"],
             cwd=ROOT,
             capture_output=True,
             text=True,
@@ -140,6 +143,7 @@ class PackageContractTests(unittest.TestCase):
         self.assertNotIn("print(f\"CERT", package_script)
         self.assertNotIn("echo \"$SIGNING_IDENTITY\"", package_script)
 
+    @unittest.skipUnless(sys.platform == "darwin", "the macOS package check requires macOS")
     def test_package_check_without_credentials_reports_adhoc_local(self) -> None:
         environment = os.environ.copy()
         for key in (
@@ -165,6 +169,7 @@ class PackageContractTests(unittest.TestCase):
         self.assertIn("notarization mode: none", result.stdout)
         self.assertNotIn("Developer ID Application:", result.stdout)
 
+    @unittest.skipUnless(sys.platform == "darwin", "the macOS package check requires macOS")
     def test_package_check_accepts_both_api_key_variable_conventions(self) -> None:
         identity = "Developer ID Application: Package Test (TEAMID)"
         with tempfile.TemporaryDirectory() as temporary:

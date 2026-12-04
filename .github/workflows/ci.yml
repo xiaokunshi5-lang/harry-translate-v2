@@ -4,7 +4,7 @@ on:
   push:
     branches:
       - main
-      - "windows/**"
+      - "windows/stage-*"
   pull_request:
     branches:
       - main
@@ -50,9 +50,7 @@ jobs:
     runs-on: macos-14
     timeout-minutes: 45
     needs: frontend
-    # GitHub-hosted macOS runners are currently cancelled before assignment for
-    # this account. Keep the job available for a manual run, but require the
-    # local macOS gate before every W round. Do not pretend Windows CI covers it.
+    # Keep the macOS job manually dispatchable; Windows CI is not macOS evidence.
     if: github.event_name == 'workflow_dispatch'
     steps:
       - uses: actions/checkout@v4
@@ -97,9 +95,8 @@ jobs:
     runs-on: windows-2022
     timeout-minutes: 45
     needs: frontend
-    # The clean R18.1 baseline is macOS-only until W1 lands. Run Windows
-    # gates only for windows/** branches and their pull requests.
-    if: (github.event_name == 'push' && startsWith(github.ref, 'refs/heads/windows/')) || (github.event_name == 'pull_request' && startsWith(github.head_ref, 'windows/')) || github.event_name == 'workflow_dispatch'
+    # Run Windows checks only on the active stage candidate branch family.
+    if: (github.event_name == 'push' && startsWith(github.ref, 'refs/heads/windows/stage-')) || (github.event_name == 'pull_request' && startsWith(github.head_ref, 'windows/stage-')) || github.event_name == 'workflow_dispatch'
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -147,7 +144,7 @@ jobs:
     runs-on: windows-2022
     timeout-minutes: 60
     needs: python-windows
-    if: github.event_name == 'workflow_dispatch' || startsWith(github.ref, 'refs/heads/windows/') || (github.event_name == 'pull_request' && startsWith(github.head_ref, 'windows/')) || startsWith(github.ref, 'refs/tags/win-w') || startsWith(github.ref, 'refs/tags/v2.0-dual-platform-ready')
+    if: github.event_name == 'workflow_dispatch'
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -163,6 +160,17 @@ jobs:
           cache-dependency-path: frontend/package-lock.json
       - run: npm ci --prefix frontend
       - run: uv sync --frozen --python ${{ env.PYTHON_VERSION }}
+      - name: Verify Windows packaging scripts
+        shell: pwsh
+        run: |
+          $required = @(
+            "scripts/windows/package-windows.ps1",
+            "scripts/windows/package-windows-portable.ps1"
+          )
+          $missing = $required | Where-Object { -not (Test-Path $_ -PathType Leaf) }
+          if ($missing) {
+            throw "Windows packaging is not implemented yet. Missing required scripts: $($missing -join ', ')"
+          }
       - name: Install cargo-tauri
         run: cargo install tauri-cli --version 2.9.4 --locked
       - name: Build NSIS installer and portable ZIP
