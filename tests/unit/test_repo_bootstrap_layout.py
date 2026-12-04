@@ -108,6 +108,18 @@ class RepositoryBootstrapLayoutTests(unittest.TestCase):
             with self.subTest(path=relative):
                 self.assertTrue((ROOT / relative).is_file())
 
+    def test_manual_ci_tests_mac_arm64_without_requiring_windows_packaging(self) -> None:
+        workflow = (ROOT / ".github/workflows/ci.yml").read_text(encoding="utf-8")
+        dispatch = workflow.split("  workflow_dispatch:\n", 1)[1].split("\npermissions:", 1)[0]
+        self.assertIn("windows_package:", dispatch)
+        self.assertIn("type: boolean", dispatch)
+        self.assertIn("default: false", dispatch)
+        mac_job = workflow.split("  python-macos:\n", 1)[1].split("  python-windows:\n", 1)[0]
+        self.assertIn("runs-on: macos-15", mac_job)
+        self.assertIn('test "$(uname -m)" = arm64', mac_job)
+        package_job = workflow.split("  windows-package:\n", 1)[1].split("  hygiene:\n", 1)[0]
+        self.assertIn("if: github.event_name == 'workflow_dispatch' && inputs.windows_package", package_job)
+
     def test_windows_package_job_reports_missing_scripts_before_building(self) -> None:
         workflow = (ROOT / ".github/workflows/ci.yml").read_text(encoding="utf-8")
         self.assertIn("Verify Windows packaging scripts", workflow)

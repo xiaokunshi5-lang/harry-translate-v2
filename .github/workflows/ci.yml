@@ -9,6 +9,11 @@ on:
     branches:
       - main
   workflow_dispatch:
+    inputs:
+      windows_package:
+        description: Run the NSIS and portable package check
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -47,13 +52,15 @@ jobs:
 
   python-macos:
     name: Python and Rust (macOS arm64, manual)
-    runs-on: macos-14
+    runs-on: macos-15
     timeout-minutes: 45
     needs: frontend
-    # Keep the macOS job manually dispatchable; Windows CI is not macOS evidence.
+    # Run the macOS regression on a manually dispatched candidate.
     if: github.event_name == 'workflow_dispatch'
     steps:
       - uses: actions/checkout@v4
+      - name: Verify macOS runner architecture
+        run: test "$(uname -m)" = arm64
       - uses: actions/setup-python@v5
         with:
           python-version: ${{ env.PYTHON_VERSION }}
@@ -154,7 +161,7 @@ jobs:
     runs-on: windows-2022
     timeout-minutes: 60
     needs: python-windows
-    if: github.event_name == 'workflow_dispatch'
+    if: github.event_name == 'workflow_dispatch' && inputs.windows_package
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5

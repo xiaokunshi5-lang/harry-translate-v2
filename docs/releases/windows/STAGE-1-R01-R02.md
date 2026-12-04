@@ -25,5 +25,9 @@ ratios against 1.2. Each session still covers 2,000 sentences and checks
 card history and retained memory. The macOS measurement remains a single
 CPU-time sample.
 
+The manual CI entry runs the regression on a macOS 15 ARM64 runner and checks
+its architecture before testing. Enable `windows_package` only when running
+the separate NSIS and portable package checks scheduled in later stages.
+
 See the [staged verification workflow](../../workflows/WINDOWS_STAGE_VALIDATION_WORKFLOW.md)
 and [backend audit](../../WINDOWS_BACKEND_AUDIT.md).
