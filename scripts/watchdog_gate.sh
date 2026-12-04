@@ -325,7 +325,9 @@ if git rev-parse --is-inside-work-tree >/dev/null 2>&1 && [ -n "$BASE_TAG" ] && 
     fi
     CHEAT_PATTERNS='(\.skip\(|@pytest\.mark\.skip|@pytest\.mark\.xfail|@unittest\.skip|\.only\(|sys\.exit\(0\)|os\._exit\(0\))'
     DIFF_ADDED=$(git diff "${BASE_TAG}" -- "$TEST_DIR" | grep -E '^\+[^+]' || true)
-    CHEAT_HITS=$(echo "$DIFF_ADDED" | grep -E "$CHEAT_PATTERNS" || true)
+    # Keep platform-only eligibility in sync with PLATFORM_SKIP_GUARD in watchdog_gate.py.
+    PLATFORM_SKIP_GUARD='^\+[[:blank:]]*@unittest\.skipUnless\(os\.name == "nt"( and os\.environ\.get\("HARRY_WASAPI_HARDWARE"\) == "1")?, "[A-Za-z0-9 -]+"\)$'
+    CHEAT_HITS=$(printf '%s\n' "$DIFF_ADDED" | grep -E "$CHEAT_PATTERNS" | grep -Ev "$PLATFORM_SKIP_GUARD" || true)
     if [ -n "$CHEAT_HITS" ]; then
         echo "$CHEAT_HITS" | head -n 5 | sed 's/^/    /'
         fail 104 "检测到疑似跳过测试或强制绿灯的逃逸指令。"
