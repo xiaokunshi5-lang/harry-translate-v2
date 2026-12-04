@@ -82,6 +82,8 @@ def write_metadata(output: Path, *, platform: str, tag: str, version: str, asset
                 ["git", "rev-parse", "HEAD"],
                 cwd=ROOT,
                 text=True,
+                encoding="utf-8",
+                errors="replace",
                 capture_output=True,
                 check=False,
             ).stdout.strip()

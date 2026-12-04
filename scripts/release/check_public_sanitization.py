@@ -43,6 +43,8 @@ def git_diff(range_spec: str) -> str:
         ["git", "diff", "--unified=0", "--no-color", range_spec],
         cwd=ROOT,
         text=True,
+        encoding="utf-8",
+        errors="replace",
         capture_output=True,
         check=False,
     )
@@ -64,6 +66,8 @@ def known_hex_tokens(base: str) -> set[str]:
         ["git", "grep", "-hoE", HEX_TOKEN.pattern, base, "--", "."],
         cwd=ROOT,
         text=True,
+        encoding="utf-8",
+        errors="replace",
         capture_output=True,
         check=False,
     )
