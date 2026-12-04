@@ -14,7 +14,7 @@ from pathlib import Path
 from typing import Any
 
 from app.glossary.engine import GlossaryEngine, normalize_bucket_and_lang
-from app.secure_io import secure_file
+from app.secure_io import assert_safe_parent_path, assert_safe_regular_target, secure_file
 
 CATEGORIES = (
     "asr_fixes",
@@ -817,14 +817,29 @@ class GlossaryStore:
         self._persist_to_disk_locked(data)
 
     def _persist_to_disk_locked(self, data: dict[str, Any]) -> None:
-        self._config_path.parent.mkdir(parents=True, exist_ok=True)
         lock_path = self._config_path.with_name(f"{self._config_path.name}.lock")
+        if os.name == "nt":
+            # Validate before mkdir/open so a junction or reparse point cannot
+            # redirect the lock handle.  POSIX keeps its original flow.
+            assert_safe_parent_path(lock_path)
+            assert_safe_regular_target(lock_path)
+        self._config_path.parent.mkdir(parents=True, exist_ok=True)
+        template: Path | None = None
+        if os.name == "nt":
+            assert_safe_parent_path(lock_path)
+            assert_safe_regular_target(lock_path)
+            # Tighten the existing glossary before replacing it.  secure_file
+            # preserves an explicit historical SYSTEM ACE from the target.
+            if self._config_path.is_file():
+                secure_file(self._config_path, 0o600)
+                template = self._config_path
         lock_fd = os.open(lock_path, os.O_CREAT | os.O_RDWR, 0o600)
         temp_name = ""
         try:
-            # ``0o600`` is advisory on POSIX but a no-op for Windows DACLs.
-            # Apply the shared private-file contract to the no-data mutex too.
-            secure_file(lock_path, 0o600)
+            if os.name == "nt":
+                # ``0o600`` is advisory on POSIX but a no-op for Windows DACLs.
+                # Apply the shared private-file contract to the no-data mutex.
+                secure_file(lock_path, 0o600)
             if os.fstat(lock_fd).st_size == 0:
                 os.write(lock_fd, b"\0")
             _acquire_file_lock(lock_fd)
@@ -839,12 +854,10 @@ class GlossaryStore:
                     delete=False,
                 ) as handle:
                     temp_name = handle.name
-                    # Secure the inherited, empty temp file before writing
-                    # user-defined glossary content.  Preserve an explicit
-                    # LocalSystem ACE from an existing config when present,
-                    # matching ``secure_io.atomic_write_text``.
-                    template = self._config_path if self._config_path.is_file() else None
-                    secure_file(temp_name, 0o600, acl_template=template)
+                    if os.name == "nt":
+                        # Secure the inherited, empty temp file before writing
+                        # user-defined glossary content.
+                        secure_file(temp_name, 0o600, acl_template=template)
                     json.dump(data, handle, ensure_ascii=False, indent=2)
                     handle.write("\n")
                     handle.flush()
