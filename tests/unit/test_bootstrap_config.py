@@ -19,7 +19,7 @@ from unittest.mock import patch
 from websocket import create_connection
 
 from app.config_store import ConfigStore, KeyValidator
-from app.secure_io import windows_owner_only_acl
+from app.secure_io import windows_acl_snapshot, windows_private_acl
 from app.main import PortBindingError, bind_server_socket, create_app
 from tests.shell_support import bash_executable
 from tests.sidecar_support import read_sidecar_ready, stop_sidecar
@@ -105,7 +105,7 @@ class ConfigStoreTests(unittest.TestCase):
 
     def assert_private_file(self, path: Path) -> None:
         if os.name == "nt":
-            self.assertTrue(windows_owner_only_acl(path))
+            self.assertTrue(windows_private_acl(path))
         else:
             self.assertEqual(stat.S_IMODE(path.stat().st_mode), 0o600)
 
@@ -130,6 +130,39 @@ class ConfigStoreTests(unittest.TestCase):
         store = ConfigStore(self.root)
         self.assertEqual(store.load_settings()["target_lang"], "fr")
         self.assert_private_file(settings_path)
+
+    @unittest.skipUnless(os.name == "nt", "Windows ACL regression")
+    def test_existing_env_everyone_acl_is_revoked_on_startup(self) -> None:
+        icacls = shutil.which("icacls")
+        if not icacls:
+            self.skipTest("icacls is unavailable")
+        env_path = self.root / ".env"
+        env_path.write_text(
+            "DASHSCOPE_API_KEY=sk-synthetic-123456\n",
+            encoding="utf-8",
+        )
+        result = subprocess.run(
+            [icacls, str(env_path), "/grant", "*S-1-1-0:(R)"],
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        if result.returncode != 0:
+            self.skipTest("unable to add a synthetic Everyone ACE")
+        self.assertTrue(
+            any(
+                entry.sid == "S-1-1-0" and not entry.inherited
+                for entry in windows_acl_snapshot(env_path).entries
+            )
+        )
+
+        ConfigStore(self.root)
+
+        snapshot = windows_acl_snapshot(env_path)
+        self.assertTrue(snapshot.protected)
+        self.assertFalse(any(entry.inherited for entry in snapshot.entries))
+        self.assertFalse(any(entry.sid == "S-1-1-0" for entry in snapshot.entries))
+        self.assertTrue(windows_private_acl(env_path))
 
     def test_known_placeholders_and_control_characters_are_rejected(self) -> None:
         for value in [

@@ -15,13 +15,14 @@ from app.secure_io import (
     secure_file,
     windows_acl_snapshot,
     windows_owner_only_acl,
+    windows_private_acl,
 )
 
 
 class SecureIoTests(unittest.TestCase):
     def assert_private_file(self, path: Path) -> None:
         if os.name == "nt":
-            self.assertTrue(windows_owner_only_acl(path))
+            self.assertTrue(windows_private_acl(path))
             snapshot = windows_acl_snapshot(path)
             self.assertTrue(snapshot.protected)
             self.assertFalse(any(entry.inherited for entry in snapshot.entries))
@@ -76,7 +77,7 @@ class SecureIoTests(unittest.TestCase):
             self.assertNotIn("must-not-be-written", "".join(p.read_text() for p in directory.iterdir()))
 
     @unittest.skipUnless(os.name == "nt", "Windows ACL test")
-    def test_existing_explicit_acl_is_preserved(self) -> None:
+    def test_explicit_local_system_acl_is_preserved(self) -> None:
         icacls = shutil.which("icacls")
         if not icacls:
             self.skipTest("icacls is unavailable")
@@ -106,7 +107,41 @@ class SecureIoTests(unittest.TestCase):
                 entry for entry in after.entries if not entry.inherited and entry.sid == "S-1-5-18"
             ]
             self.assertTrue(system_after)
+            self.assertTrue(windows_private_acl(path))
             self.assertFalse(windows_owner_only_acl(path))
+
+    @unittest.skipUnless(os.name == "nt", "Windows ACL test")
+    def test_explicit_everyone_read_is_revoked(self) -> None:
+        icacls = shutil.which("icacls")
+        if not icacls:
+            self.skipTest("icacls is unavailable")
+        with TemporaryDirectory() as temp:
+            path = Path(temp) / "private.txt"
+            path.write_text("old\n", encoding="utf-8")
+            result = subprocess.run(
+                [icacls, str(path), "/grant", "*S-1-1-0:(R)"],
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            if result.returncode != 0:
+                self.skipTest("unable to add a synthetic Everyone ACE")
+            before = windows_acl_snapshot(path)
+            self.assertTrue(
+                any(
+                    entry.sid == "S-1-1-0" and not entry.inherited
+                    for entry in before.entries
+                )
+            )
+
+            atomic_write_text(path, "new\n")
+
+            after = windows_acl_snapshot(path)
+            self.assertTrue(after.protected)
+            self.assertFalse(any(entry.inherited for entry in after.entries))
+            self.assertFalse(any(entry.sid == "S-1-1-0" for entry in after.entries))
+            self.assertTrue(windows_private_acl(path))
+            self.assertTrue(windows_owner_only_acl(path))
 
     @unittest.skipUnless(os.name == "nt", "Windows ACL inheritance test")
     def test_inherited_parent_acl_is_not_kept_on_new_file(self) -> None:
@@ -131,6 +166,30 @@ class SecureIoTests(unittest.TestCase):
             self.assertFalse(any(entry.sid == "S-1-1-0" for entry in snapshot.entries))
             self.assertTrue(windows_owner_only_acl(path))
 
+    @unittest.skipUnless(os.name == "nt", "Windows reparse-point parent test")
+    def test_parent_junction_is_not_followed(self) -> None:
+        with TemporaryDirectory() as temp:
+            directory = Path(temp)
+            target = directory / "target"
+            link = directory / "link"
+            target.mkdir()
+            result = subprocess.run(
+                ["cmd", "/c", "mklink", "/J", str(link), str(target)],
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            if result.returncode != 0:
+                self.skipTest("junction creation unavailable")
+            try:
+                with self.assertRaises(OSError) as caught:
+                    atomic_write_text(link / "sub" / "private.txt", "secret\n")
+                self.assertEqual(caught.exception.errno, errno.ELOOP)
+                self.assertFalse((target / "sub").exists())
+            finally:
+                if link.exists():
+                    os.rmdir(link)
+
     @unittest.skipUnless(os.name == "nt", "Windows reparse-point test")
     def test_junction_target_is_not_followed(self) -> None:
         with TemporaryDirectory() as temp:
@@ -153,6 +212,25 @@ class SecureIoTests(unittest.TestCase):
             finally:
                 if link.exists():
                     os.rmdir(link)
+
+    def test_hardlink_old_content_is_secured(self) -> None:
+        with TemporaryDirectory() as temp:
+            directory = Path(temp)
+            path = directory / "private.txt"
+            alias = directory / "alias.txt"
+            path.write_text("old\n", encoding="utf-8")
+            try:
+                os.link(path, alias)
+            except OSError as exc:
+                self.skipTest(f"hard link creation unavailable: {exc}")
+            self.assertEqual(path.stat().st_ino, alias.stat().st_ino)
+
+            atomic_write_text(path, "new\n")
+
+            self.assertEqual(path.read_text(encoding="utf-8"), "new\n")
+            self.assertEqual(alias.read_text(encoding="utf-8"), "old\n")
+            self.assertNotEqual(path.stat().st_ino, alias.stat().st_ino)
+            self.assert_private_file(alias)
 
     @unittest.skipUnless(os.name == "nt", "Windows reparse-point test")
     def test_reparse_point_target_is_not_followed(self) -> None:

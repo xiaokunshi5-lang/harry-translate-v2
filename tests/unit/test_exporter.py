@@ -10,7 +10,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 
 from app.main import create_app
-from app.secure_io import windows_owner_only_acl
+from app.secure_io import windows_private_acl
 from app.transcript_exporter import SessionPersistenceManager
 
 
@@ -40,7 +40,7 @@ def entry(
 class SessionExporterTests(unittest.TestCase):
     def assert_private_file(self, path: Path) -> None:
         if os.name == "nt":
-            self.assertTrue(windows_owner_only_acl(path))
+            self.assertTrue(windows_private_acl(path))
         else:
             self.assertEqual(stat.S_IMODE(path.stat().st_mode), 0o600)
 
