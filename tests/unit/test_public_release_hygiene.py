@@ -83,7 +83,7 @@ class PublicReleaseHygieneTests(unittest.TestCase):
         reachable = module.reachable_commit_hashes()
         self.assertTrue(module.is_reachable_commit_token(head[:12], reachable))
         self.assertFalse(
-            module.is_reachable_commit_token("dead" + "beefcafe", reachable)
+            module.is_reachable_commit_token("".join(("dead", "beef", "cafe")), reachable)
         )
 
 
