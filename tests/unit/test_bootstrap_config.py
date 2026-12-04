@@ -378,7 +378,6 @@ class BootstrapScriptTests(unittest.TestCase):
                 )
                 self.assertEqual(result.returncode, 0, result.stderr)
 
-    @unittest.skipIf(os.name == "nt", "macOS bootstrap fixture requires POSIX file modes")
     def test_prepare_only_initializes_env_without_overwriting(self) -> None:
         bootstrap_source = ROOT / "scripts" / "bootstrap_macos.sh"
         self.assertTrue(bootstrap_source.is_file())

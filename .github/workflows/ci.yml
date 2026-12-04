@@ -136,6 +136,7 @@ jobs:
           .venv-v2\Scripts\python.exe -m pytest -q `
             tests/unit/test_repo_bootstrap_layout.py `
             tests/unit/test_win_bootstrap_and_scripts.py `
+            tests/unit/test_watchdog_encoding.py `
             tests/unit/test_stage_validation_package.py `
             tests/unit/test_contract_and_config.py `
             tests/unit/test_public_release_hygiene.py `

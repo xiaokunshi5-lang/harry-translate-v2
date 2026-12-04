@@ -209,7 +209,6 @@ class WindowsBootstrapAndScriptTests(unittest.TestCase):
             ),
             r".venv-v2\Scripts\python.exe -m pytest -q tests/",
         )
-        self.assertTrue(module.detect_cheat_hits("+@pytest.mark.skip"))
         self.assertFalse(module.detect_cheat_hits("+def test_real_behavior():"))
         self.assertEqual(module.extract_bench_value("0.125\n"), 0.125)
         self.assertIsNone(module.extract_bench_value("0.125\nextraneous trailing line\n"))

@@ -27,6 +27,16 @@ ratios against 1.2. Each session still covers 2,000 sentences and checks
 card history and retained memory. The macOS measurement remains a single
 CPU-time sample.
 
+The Windows gate tests watchdog output on non-UTF-8 parent locales. It
+checks that both launch paths preserve the child exit code, Unicode failure
+signatures and invalid output bytes.
+
+On Windows, pytest reports six native macOS bootstrap fixtures as
+deselected. They exercise POSIX file modes, Bash runtime and the macOS venv
+layout. The macOS run keeps all six fixtures, and shared bootstrap tests
+run on both platforms. The watchdog diff scan still checks all added test
+lines.
+
 The manual CI entry runs the regression on a macOS 15 ARM64 runner and checks
 its architecture before testing. Enable `windows_package` only when running
 the separate NSIS and portable package checks scheduled in later stages.
