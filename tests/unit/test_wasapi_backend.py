@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import array
 import math
+import threading
 import time
 import types
 import unittest
@@ -219,8 +220,8 @@ class WasapiBackendTests(unittest.TestCase):
             create=True,
         ):
             self.assertTrue(candidate._default_loopback_changed())
-        self.assertEqual(candidate.default_output_change_count, 1)
-        self.assertTrue(candidate._recover_until_ready())
+            self.assertEqual(candidate.default_output_change_count, 1)
+            self.assertTrue(candidate._recover_until_ready())
 
         self.assertTrue(old_stream.closed)
         self.assertEqual(audio.open_calls[-1]["input_device_index"], 23)
@@ -412,13 +413,90 @@ class WasapiBackendTests(unittest.TestCase):
         audio.default_loopback = 23
         old_stream.active = False
 
-        self.assertTrue(candidate._recover_until_ready())
+        with patch.object(
+            wasapi,
+            "_native_default_render_friendly_name",
+            return_value=None,
+            create=True,
+        ):
+            self.assertTrue(candidate._recover_until_ready())
         self.assertEqual(candidate.rebuild_count, 1)
         self.assertTrue(old_stream.closed)
         self.assertEqual(audio.open_calls[-1]["input_device_index"], 23)
         self.assertTrue(candidate.is_active())
 
         candidate.close()
+
+    def test_watchdog_inactive_stream_signals_new_native_default_once(self) -> None:
+        audio = FakeAudio(base_devices(), cached_default_loopback=22)
+        calls: list[wasapi.WasapiBackend] = []
+        signaled = threading.Event()
+
+        def on_reenumeration(backend: wasapi.WasapiBackend) -> None:
+            calls.append(backend)
+            signaled.set()
+
+        candidate = wasapi.WasapiBackend(
+            module=make_module(audio),
+            on_reenumeration_required=on_reenumeration,
+        )
+        candidate.open_stream(device=22, callback=lambda _pcm: None)
+        old_stream = audio.streams[-1]
+
+        # The old endpoint disappeared; the cached host API still reports it.
+        del audio.devices[22]
+        old_stream.active = False
+
+        with (
+            patch.object(
+                wasapi,
+                "_native_default_render_friendly_name",
+                return_value="Headset Earphone (New USB)",
+            ),
+            patch.object(wasapi, "DEVICE_CHECK_INTERVAL_SECONDS", 0.01),
+        ):
+            self.assertTrue(signaled.wait(2.0))
+            time.sleep(0.4)
+
+        self.assertEqual(len(calls), 1)
+        self.assertIs(calls[0], candidate)
+        self.assertIsNotNone(candidate.reenumeration_error)
+        self.assertEqual(
+            candidate.reenumeration_error.code,
+            "audio_device_reenumeration_required",
+        )
+        candidate.close()
+
+    def test_recovery_native_signal_wait_honors_close(self) -> None:
+        audio = FakeAudio(base_devices(), cached_default_loopback=22)
+        signaled = threading.Event()
+        candidate = wasapi.WasapiBackend(
+            module=make_module(audio),
+            on_reenumeration_required=lambda _backend: signaled.set(),
+        )
+        candidate.open_stream(device=22, callback=lambda _pcm: None)
+        candidate._stop_event.set()
+        if candidate._watchdog is not None:
+            candidate._watchdog.join(timeout=1.0)
+        candidate._watchdog = None
+        candidate._stop_event.clear()
+
+        del audio.devices[22]
+        audio.streams[-1].active = False
+        thread = threading.Thread(target=candidate._recover_until_ready)
+        with (
+            patch.object(
+                wasapi,
+                "_native_default_render_friendly_name",
+                return_value="Headset Earphone (New USB)",
+            ),
+            patch.object(wasapi, "DEVICE_CHECK_INTERVAL_SECONDS", 10.0),
+        ):
+            thread.start()
+            self.assertTrue(signaled.wait(1.0))
+            candidate.close()
+            thread.join(timeout=1.0)
+            self.assertFalse(thread.is_alive())
 
     def test_close_is_user_stop_and_disables_rebuild(self) -> None:
         audio = FakeAudio(base_devices())

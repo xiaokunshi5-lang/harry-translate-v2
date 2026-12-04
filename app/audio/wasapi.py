@@ -727,9 +727,43 @@ class WasapiBackend(AudioCaptureBackend):
         ):
             self.last_error = None
 
+    def _native_default_requires_reenumeration(self) -> bool:
+        """Signal a coordinated refresh when recovery is stuck on a stale endpoint.
+
+        ``_watchdog_loop`` only compares Core Audio while the stream is active.
+        If the old endpoint disappears, ``_recover_until_ready`` can otherwise
+        retry it forever and never observe the new default.
+        """
+
+        if not self._is_loopback:
+            return False
+        try:
+            native_name = str(_native_default_render_friendly_name() or "").strip()
+        except Exception:
+            return False
+        if not native_name:
+            return False
+        current = _normalize_endpoint_name(native_name)
+        if current == _normalize_endpoint_name(self._device_name):
+            self._clear_reenumeration_state()
+            return False
+        matched = self._find_cached_loopback_by_name(current)
+        if matched is None:
+            self._note_reenumeration_required(native_name)
+            self._stop_event.wait(DEVICE_CHECK_INTERVAL_SECONDS)
+            return True
+        if matched.index != self._device_index:
+            self._pending_default_loopback_name = current
+        return False
+
     def _recover_until_ready(self) -> bool:
         backoff = RECOVERY_BACKOFF_MIN_SECONDS
         while not self._stop_event.is_set() and self._running:
+            try:
+                if self._native_default_requires_reenumeration():
+                    return False
+            except Exception:
+                pass
             try:
                 self._rebuild_once()
                 self.rebuild_count += 1
