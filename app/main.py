@@ -277,6 +277,8 @@ class AudioRuntime:
         input_selector: Any,
         *,
         on_reenumeration_required: Callable[[Any], None] | None = None,
+        previous_microphone_name: str = "",
+        previous_microphone_selector: Any | None = None,
     ) -> tuple[list[Any], set[str], list[AudioDeviceError]]:
         from app.audio.wasapi import WasapiBackend, select_input_device
 
@@ -287,17 +289,44 @@ class AudioRuntime:
             backend = WasapiBackend(
                 on_reenumeration_required=(
                     on_reenumeration_required if source == "system" else None
-                )
+                ),
+                device_selector=(
+                    input_selector if source == "microphone" else None
+                ),
+                strict_device=(
+                    source == "microphone"
+                    and bool(str(input_selector or "").strip())
+                ),
             )
             try:
                 if source == "system":
                     device = backend.default_loopback_device()
                 else:
-                    device = select_input_device(
-                        backend.list_input_devices(),
-                        input_selector,
-                        fallback=backend.preferred_input_device(),
-                    )
+                    devices = backend.list_input_devices()
+                    fallback = backend.preferred_input_device()
+                    try:
+                        device = select_input_device(
+                            devices,
+                            input_selector,
+                            fallback=fallback,
+                        )
+                    except AudioDeviceError:
+                        previous = str(previous_microphone_name or "").strip()
+                        selector_text = str(input_selector or "").strip()
+                        previous_selector_text = str(
+                            previous_microphone_selector or ""
+                        ).strip()
+                        if (
+                            not previous
+                            or not selector_text.isdigit()
+                            or selector_text != previous_selector_text
+                        ):
+                            raise
+                        device = select_input_device(
+                            devices,
+                            previous,
+                            fallback=fallback,
+                        )
                 backend.open_stream(device=device.index, callback=callback)
             except Exception as error:
                 backend.close()
@@ -449,6 +478,21 @@ class AudioRuntime:
         from app.audio.wasapi_native import native_default_render_friendly_name
 
         native_name = ""
+        with self._lock:
+            previous_microphone = next(
+                (
+                    backend
+                    for backend in self.backends
+                    if not bool(getattr(backend, "is_loopback", False))
+                ),
+                None,
+            )
+            previous_microphone_name = str(
+                getattr(previous_microphone, "device_name", "") or ""
+            )
+            previous_microphone_selector = getattr(
+                previous_microphone, "device_selector", None
+            )
 
         for attempt in range(WINDOWS_REFRESH_MAX_ATTEMPTS):
             native_name = str(
@@ -495,6 +539,8 @@ class AudioRuntime:
                     plans,
                     settings.get("input_device"),
                     on_reenumeration_required=self._request_windows_refresh,
+                    previous_microphone_name=previous_microphone_name,
+                    previous_microphone_selector=previous_microphone_selector,
                 )
                 if self._loopback_follows_native(opened, native_name):
                     self._install_windows_streams(
@@ -538,6 +584,8 @@ class AudioRuntime:
                 opened, opened_sources, _errors = self._open_windows_plans(
                     mic_plans,
                     settings.get("input_device"),
+                    previous_microphone_name=previous_microphone_name,
+                    previous_microphone_selector=previous_microphone_selector,
                 )
             self._install_windows_streams(
                 opened,

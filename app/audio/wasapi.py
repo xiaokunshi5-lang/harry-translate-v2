@@ -258,9 +258,13 @@ class WasapiBackend(AudioCaptureBackend):
         *,
         shared_audio: bool | None = None,
         on_reenumeration_required: Callable[["WasapiBackend"], None] | None = None,
+        device_selector: Any | None = None,
+        strict_device: bool = False,
     ) -> None:
         self._module = module
         self._on_reenumeration_required = on_reenumeration_required
+        self._device_selector = device_selector
+        self._strict_device = bool(strict_device)
         self._module_injected = module is not None
         self._shared_audio = (
             shared_audio if shared_audio is not None else not self._module_injected
@@ -303,6 +307,10 @@ class WasapiBackend(AudioCaptureBackend):
     @property
     def device_name(self) -> str:
         return self._device_name
+
+    @property
+    def device_selector(self) -> Any | None:
+        return self._device_selector
 
     @property
     def is_loopback(self) -> bool:
@@ -817,6 +825,37 @@ class WasapiBackend(AudioCaptureBackend):
                 self._remember_native_render_id()
         return True
 
+    def _resolve_strict_input_device(
+        self,
+        devices: list[AudioDeviceInfo],
+    ) -> AudioDeviceInfo:
+        """Resolve an explicit microphone without falling back to another."""
+
+        physical = [device for device in devices if not device.is_loopback]
+        if not physical:
+            raise AudioDeviceError(
+                "input_device_missing",
+                "未找到可用的 Windows 麦克风",
+                "确认 Windows 麦克风已启用后重试。",
+            )
+        fallback = physical[0]
+        selector_text = str(self._device_selector or "").strip()
+        candidates = [self._device_selector]
+        if selector_text.isdigit():
+            candidates.append(self._device_name)
+        for candidate in candidates:
+            if not str(candidate or "").strip():
+                continue
+            try:
+                return select_input_device(devices, candidate, fallback=fallback)
+            except AudioDeviceError:
+                continue
+        raise AudioDeviceError(
+            "input_device_missing",
+            f"未找到已配置的麦克风: {self._device_selector or self._device_name}",
+            "在设置页重新选择 Windows 麦克风后重试。",
+        )
+
     def _resolve_recovery_device(self) -> dict[str, Any]:
         devices = self.list_input_devices()
         if self._is_loopback and self._pending_default_loopback_name:
@@ -828,6 +867,9 @@ class WasapiBackend(AudioCaptureBackend):
                 self._pending_default_loopback_name = ""
                 return self._raw_device_info(matched.index)
             self._pending_default_loopback_name = ""
+        if not self._is_loopback and self._strict_device:
+            device = self._resolve_strict_input_device(devices)
+            return self._raw_device_info(device.index)
         candidates = [
             device
             for device in devices

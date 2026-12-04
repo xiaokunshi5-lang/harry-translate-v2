@@ -33,7 +33,12 @@ class FakeWasapiBackend:
     fail_microphone = False
     fail_all = False
 
-    def __init__(self, on_reenumeration_required=None) -> None:
+    def __init__(
+        self,
+        on_reenumeration_required=None,
+        device_selector=None,
+        strict_device: bool = False,
+    ) -> None:
         self.device: int | None = None
         self.callback = None
         self.closed = False
@@ -44,6 +49,8 @@ class FakeWasapiBackend:
         self.rebuild_count = 0
         self.default_output_change_count = 0
         self._on_reenumeration_required = on_reenumeration_required
+        self._device_selector = device_selector
+        self._strict_device = bool(strict_device)
         FakeWasapiBackend.instances.append(self)
 
     @property
@@ -58,6 +65,10 @@ class FakeWasapiBackend:
     def is_loopback(self) -> bool:
         return self._is_loopback
 
+    @property
+    def device_selector(self):
+        return self._device_selector
+
     @staticmethod
     def list_input_devices() -> list[AudioDeviceInfo]:
         return list(FakeWasapiBackend.devices)
@@ -68,7 +79,15 @@ class FakeWasapiBackend:
 
     @staticmethod
     def preferred_input_device() -> AudioDeviceInfo:
-        return MIC
+        physical = [
+            device
+            for device in FakeWasapiBackend.devices
+            if not device.is_loopback
+        ]
+        wanted = MIC
+        if wanted.index in {device.index for device in physical}:
+            return wanted
+        return physical[0] if physical else MIC
 
     @staticmethod
     def default_loopback_device() -> AudioDeviceInfo:
@@ -392,6 +411,89 @@ class AudioRuntimeTests(unittest.TestCase):
             runtime.last_microphone_error.code,
             "input_device_missing",
         )
+        runtime.stop()
+
+    def test_refresh_does_not_fall_back_when_explicit_mic_disappears(self) -> None:
+        manager = FakeManager("both")
+        runtime = self.start_runtime(manager, {"input_device": "Studio Mic"})
+        self.assertEqual(
+            next(item for item in FakeWasapiBackend.instances if item.device == 21).device,
+            21,
+        )
+        FakeWasapiBackend.devices = [MIC, LOOPBACK, HEADPHONES]
+        FakeWasapiBackend.loopback_device = HEADPHONES
+
+        self.refresh_runtime(runtime, "Headphones")
+
+        self.assertTrue(runtime.is_running)
+        self.assertIsNone(runtime._refresh_error)
+        self.assertIsNone(runtime.mixer)
+        self.assertEqual([item.device for item in runtime.backends], [23])
+        self.assertIsNotNone(runtime.last_microphone_error)
+        self.assertEqual(
+            runtime.last_microphone_error.code,
+            "input_device_missing",
+        )
+        runtime.stop()
+
+    def test_refresh_recovers_renumbered_explicit_numeric_mic(self) -> None:
+        manager = FakeManager("both")
+        runtime = self.start_runtime(manager, {"input_device": "21"})
+        self.assertEqual(
+            next(item for item in FakeWasapiBackend.instances if item.device == 21).device,
+            21,
+        )
+        FakeWasapiBackend.devices = [
+            MIC,
+            AudioDeviceInfo(25, "Studio Mic", 1, 48_000.0, False),
+            LOOPBACK,
+            HEADPHONES,
+        ]
+        FakeWasapiBackend.loopback_device = HEADPHONES
+
+        self.refresh_runtime(runtime, "Headphones")
+
+        self.assertTrue(runtime.is_running)
+        self.assertIsNone(runtime._refresh_error)
+        self.assertIsNone(runtime.last_microphone_error)
+        self.assertIsNotNone(runtime.mixer)
+        self.assertEqual(sorted(item.device for item in runtime.backends), [23, 25])
+        runtime.stop()
+
+    def test_refresh_does_not_reopen_previous_mic_when_selector_changed(self) -> None:
+        settings = {"input_device": "21"}
+        manager = FakeManager("both")
+        runtime = self.start_runtime(manager, settings)
+        settings["input_device"] = "99"
+        FakeWasapiBackend.devices = [MIC, STUDIO_MIC, LOOPBACK, HEADPHONES]
+        FakeWasapiBackend.loopback_device = HEADPHONES
+
+        self.refresh_runtime(runtime, "Headphones")
+
+        self.assertTrue(runtime.is_running)
+        self.assertIsNone(runtime._refresh_error)
+        self.assertIsNone(runtime.mixer)
+        self.assertEqual([item.device for item in runtime.backends], [23])
+        self.assertIsNotNone(runtime.last_microphone_error)
+        self.assertEqual(
+            runtime.last_microphone_error.code,
+            "input_device_missing",
+        )
+        runtime.stop()
+
+    def test_refresh_keeps_default_microphone_fallback_when_no_selector(self) -> None:
+        manager = FakeManager("both")
+        runtime = self.start_runtime(manager)
+        FakeWasapiBackend.devices = [STUDIO_MIC, LOOPBACK, HEADPHONES]
+        FakeWasapiBackend.loopback_device = HEADPHONES
+
+        self.refresh_runtime(runtime, "Headphones")
+
+        self.assertTrue(runtime.is_running)
+        self.assertIsNone(runtime._refresh_error)
+        self.assertIsNotNone(runtime.mixer)
+        self.assertEqual(sorted(item.device for item in runtime.backends), [21, 23])
+        self.assertIsNone(runtime.last_microphone_error)
         runtime.stop()
 
     def test_macos_path_keeps_single_default_stream(self) -> None:
