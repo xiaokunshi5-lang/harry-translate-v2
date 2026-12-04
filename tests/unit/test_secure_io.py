@@ -125,8 +125,8 @@ class SecureIoTests(unittest.TestCase):
 
     @unittest.skipUnless(os.name == "nt", "Windows ACL test")
     def test_private_acl_owner_boundaries(self) -> None:
-        current = "S-1-5-21-111111111-222222222-333333333-1001"
-        other = "S-1-5-21-111111111-222222222-333333333-2002"
+        current = "S-1-5-21-10101-20202-30303-1001"
+        other = "S-1-5-21-10101-20202-30303-2002"
         cases = (
             (current, True),
             (_ADMINISTRATORS_SID, True),
@@ -145,7 +145,7 @@ class SecureIoTests(unittest.TestCase):
 
     @unittest.skipUnless(os.name == "nt", "Windows ACL test")
     def test_private_acl_local_system_owner_boundary(self) -> None:
-        current = "S-1-5-21-111111111-222222222-333333333-1001"
+        current = "S-1-5-21-10101-20202-30303-1001"
         snapshot = self._snapshot_with_owner(
             _LOCAL_SYSTEM_SID,
             current,
@@ -163,8 +163,8 @@ class SecureIoTests(unittest.TestCase):
 
     @unittest.skipUnless(os.name == "nt", "Windows ACL test")
     def test_secure_file_fails_closed_for_untrusted_owner(self) -> None:
-        current = "S-1-5-21-111111111-222222222-333333333-1001"
-        other = "S-1-5-21-111111111-222222222-333333333-2002"
+        current = "S-1-5-21-10101-20202-30303-1001"
+        other = "S-1-5-21-10101-20202-30303-2002"
         with TemporaryDirectory() as temp:
             path = Path(temp) / "private.txt"
             path.write_text("original\n", encoding="utf-8")
@@ -183,8 +183,8 @@ class SecureIoTests(unittest.TestCase):
 
     @unittest.skipUnless(os.name == "nt", "Windows ACL test")
     def test_atomic_write_fails_closed_for_untrusted_existing_owner(self) -> None:
-        current = "S-1-5-21-111111111-222222222-333333333-1001"
-        other = "S-1-5-21-111111111-222222222-333333333-2002"
+        current = "S-1-5-21-10101-20202-30303-1001"
+        other = "S-1-5-21-10101-20202-30303-2002"
         with TemporaryDirectory() as temp:
             directory = Path(temp)
             path = directory / "private.txt"
