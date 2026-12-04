@@ -20,8 +20,13 @@ Tauri's current schema documents `allowDowngrades` with a default of `true`
 generated NSIS template therefore emits `ALLOWDOWNGRADES "true"` unless the
 application overrides it. The Windows config now overrides it to `false`.
 
-The installer rejects installing an older version over a newer installation.
-The user must remove the newer installation first, or install a newer build.
+The pre-install hook also checks the current user's registered version before
+replacing application files. Silent installation bypasses the Tauri maintenance
+page, so it needs this independent check. A silent downgrade exits with code 3.
+If the Sidecar is still running, install and uninstall exit with code 2. An
+uninstaller launcher can return before its child completes, so a silent test
+must verify the child result and check that the installed files and registry
+entry remain intact.
 
 ## Sidecar process check
 
@@ -65,6 +70,14 @@ enabled.
 
 After installation, the hook verifies that `$INSTDIR\harry-sidecar.exe` exists.
 If it is missing, the installer reports an incomplete installation and aborts.
+
+## Portable ZIP
+
+The ZIP can be unpacked and run without installing HARRY Translate. Windows
+must already have the WebView2 Runtime for the ZIP to start. The NSIS installer
+handles the WebView2 prerequisite. Both editions use the current user's
+`%LOCALAPPDATA%\HARRY Translate Data` and share the desktop single-instance
+behavior.
 
 ## Required physical tests
 
