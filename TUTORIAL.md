@@ -10,10 +10,12 @@ Windows 10/11 x64 仍在按 R01-R17 建设，尚无 Windows 应用安装包。R0
 阶段一当前只有防灾回滚、契约、卫生检查和跨平台看门狗基线，Windows 真机
 结论尚未产生，不能把 macOS 或 Runner 结果当作 Windows 交付。
 
-阶段一验证者只需使用固定提交对应的
-`windows-stage-1-r01-r02-validation.zip`，在 Windows 物理机核对包 SHA-256
-后运行 `validate-stage.cmd`。报告生成后通过受控渠道回传，公开区只记录
-CASE 摘要。固定哈希、覆盖项和未验证边界见
+阶段一验证者只需使用固定提交对应的 generation 5
+`windows-stage-1-r01-r02-validation-generation-5.zip`，在 Windows 10/11
+x64 物理机核对包 SHA-256 后运行 `validate-stage.cmd`。验证器会拒绝非
+AMD64 主机，并检查已跟踪受保护文件的回滚。报告生成后必须通过受控渠道
+回传原始 `validation-report.zip`，不能只回传解压文件；公开区只记录 CASE
+摘要。固定哈希、覆盖项和未验证边界见
 [阶段一报告](./docs/releases/windows/STAGE-1-R01-R02.md)，协作规则见
 [Windows 分阶段真机验证流程](./docs/workflows/WINDOWS_STAGE_VALIDATION_WORKFLOW.md)。
 

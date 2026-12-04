@@ -3,10 +3,10 @@
 > **状态**：自动门禁通过，Windows 10/11 x64 真机待验证，用户尚未接受
 > **日期**：2026-12-04
 > **分支**：`windows/stage-1-r01-r02`
-> **source_commit**：`05c1617811b1602f9a3ddfa115226b0ac0dcdca2`
-> **artifact_commit**：`05c1617811b1602f9a3ddfa115226b0ac0dcdca2`
+> **source_commit**：`7e00c887fc9edc2c5852899dd8d5e28206ecb3b1`
+> **artifact_commit**：`7e00c887fc9edc2c5852899dd8d5e28206ecb3b1`
 > **docs_commit**：本报告所在提交；完整 SHA 由草稿 PR 阶段卡记录
-> **generation**：4
+> **generation**：5
 
 本报告记录 Windows R01-R02 的候选状态。候选上传不等于阶段通过、Windows
 真机通过、合并到 `main` 或用户 Release；本轮没有创建阶段标签。
@@ -19,13 +19,14 @@
 | R 轮次范围 | `R01-R02` |
 | PR 状态 | 草稿候选；不自动合并 |
 | CI 范围 | macOS 回归 + `windows-2022` Stage 1 契约检查 |
-| 验证包 | `windows-stage-1-r01-r02-validation-generation-4.zip` |
-| 验证包大小 | `29,700` 字节 |
-| `artifact_sha256` | `7d9b8a38b00d3eb96b3a420da796ca701bfca5c319728f560b4190fb73ab7243` |
+| 验证包 | `windows-stage-1-r01-r02-validation-generation-5.zip` |
+| 验证包大小 | `30,419` 字节 |
+| `artifact_sha256` | `2965b2ba2634fb95085648bbefab72fac059796716a4ed017de702f33c9c306a` |
 | 已作废 generation 1 | `f8c654bcbc72fee2bcfecdc7c34628a633eab79c2148009ea5e43966f07986e1` |
 | 已作废 generation 2 | `36cbad3be81b0c9ace647c86db53b067557f8f369c19706e2dd5d18bfa98e536` |
 | 已作废 generation 3 | `1220e2a11185821071a6d9f536c2cb79bd58a86888a5e7711113c1ce58ad65ce` |
-| `report_sha256` | Windows verifier 生成 `validation-report.zip` 后填写 |
+| 已作废 generation 4 | `7d9b8a38b00d3eb96b3a420da796ca701bfca5c319728f560b4190fb73ab7243` |
+| `report_sha256` | Windows verifier 回传原始 `validation-report.zip` 并复算后填写 |
 | 阶段标签 | 无 |
 | Release | 无 |
 | 最终合并 | 未发生 |
@@ -35,8 +36,8 @@
 ```bash
 .venv-v2/bin/python scripts/release/build_windows_stage_validation.py \
   --stage 1 \
-  --source-commit 05c1617811b1602f9a3ddfa115226b0ac0dcdca2 \
-  --output release/windows-stage-1-r01-r02-validation-generation-4.zip
+  --source-commit 7e00c887fc9edc2c5852899dd8d5e28206ecb3b1 \
+  --output release/windows-stage-1-r01-r02-validation-generation-5.zip
 ```
 
 验证包内含 `BUILD-METADATA.json`、`SHA256SUMS.txt`、
@@ -56,12 +57,15 @@ Python 看门狗和项目契约。Windows verifier 只运行临时 Git 夹具，
   Windows 分阶段真机验证流程。
 - 新增可复现 Stage 1 验证包生成器、Windows PowerShell/CMD 验证入口和
   CASE 清单；验证包与包内 SHA-256 清单均已校验。
+- generation 5 修复独立验收发现的证据缺口：验证器强制 Windows AMD64，
+  报告 JSON 写入架构；回滚 CASE 同时覆盖 `.agents`、`scripts` 和
+  `glossary_bank` 中已跟踪但未提交的修改；包内未列出的额外文件会被拒绝。
 
 ## 自动证据
 
 | 门禁 | 结果 |
 | :--- | :--- |
-| Python 全量（最终源码提交） | `296 passed, 538 subtests passed` |
+| Python 全量（最终源码提交） | `297 passed, 544 subtests passed` |
 | Python 核心回归 | `120 passed, 101 subtests passed` |
 | R01/R02 定向测试 | `20 passed, 93 subtests passed` |
 | 阶段验证工具定向测试 | `4 passed, 10 subtests passed` |
@@ -78,8 +82,8 @@ Python 看门狗和项目契约。Windows verifier 只运行临时 Git 夹具，
 | Sidecar 静态检查 | `SIDECAR-CHECK PASS`，250 词 |
 | 包结构静态检查 | `PACKAGE-CHECK PASS` |
 | macOS 打包 dry-run | PASS，`adhoc_local`，未公证 |
-| Python 看门狗 | 门禁 0-5 全绿；`0.000640 -> 0.000655 ms` |
-| Bash 看门狗兼容入口 | 同阈值重跑后门禁 0-5 全绿；`0.000640 -> 0.000653 ms` |
+| Python 看门狗 | 门禁 0-5 全绿；`0.000640 -> 0.000630 ms` |
+| Bash 看门狗兼容入口 | 门禁 0-5 全绿；`0.000640 -> 0.000597 ms` |
 | Stage 1 验证包生成器 | `STAGE VALIDATION CHECK PASS` |
 | Stage 1 ZIP 完整性 | `unzip -t` PASS；包内 SHA-256 逐文件 PASS |
 
@@ -99,8 +103,8 @@ Bash 兼容入口曾出现一次 `0.000669 ms` 的边缘失败；随后在未改
 
 ## 尚未验证
 
-- Windows 10/11 x64 物理机尚未执行
-  `windows-stage-1-r01-r02-validation.zip`。
+- Windows 10/11 x64 物理机尚未执行 generation 5
+  `windows-stage-1-r01-r02-validation-generation-5.zip`。
 - PowerShell 5.1 / `cmd.exe` 真机回滚、保护资产与 Python 3.12 看门狗
   自检尚未形成 Windows verifier 报告。
 - `windows-2022` GitHub Runner 结果需在候选分支推送后由 CI 生成。
@@ -108,8 +112,10 @@ Bash 兼容入口曾出现一次 `0.000669 ms` 的边缘失败；随后在未改
 - Windows 客户端、WASAPI、Win32/WebView2、NSIS 和便携包不属于阶段一
   交付，当前均未实现或未验证。
 - 本阶段没有阶段标签、正式评审、Release 或 `main` 合并。
-- generation 1、generation 2 和 generation 3 验证包已因源码提交变化而
-  作废，不得与 generation 4 的证据或报告混用。
+- generation 1 至 generation 4 验证包均已因源码提交或验证覆盖变化而
+  作废，不得与 generation 5 的证据或报告混用。
+- generation 4 的已收到报告缺少 x64 架构证明、未覆盖已跟踪受保护文件回滚，
+  且只回传了解压文件；该报告不能用于本次合并。
 
 ## 已拒绝建议及理由
 

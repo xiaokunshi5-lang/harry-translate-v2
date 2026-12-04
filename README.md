@@ -73,6 +73,7 @@ quarantine 说明，不得把它描述成已完成 Developer ID 公证的版本�
   Python 看门狗基线；它不会被描述为已交付 Windows 客户端。
 - Stage 1 候选的固定提交、验证包哈希、CASE 和 Windows 真机边界见
   [阶段一报告](./docs/releases/windows/STAGE-1-R01-R02.md)。
+- 当前 Windows 验证候选为 generation 5；旧 generation 报告不可复用。
 - R18.1 修复历史 collapsed 配置导致浮窗无法调整大小的问题；安装后显示
   `0.2.1`，旧 `0.2.0` 安装包不能用于判断本修复是否存在。
 - R18-01 至 R18-04 已于 2026-11-24 完成用户人工验收。
