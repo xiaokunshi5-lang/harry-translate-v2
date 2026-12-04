@@ -29,7 +29,7 @@ Use this order when instructions appear to conflict:
 
 1. the user's latest explicit instruction;
 2. this file and `.agents/PROJECT_CONTRACT.md`;
-3. accepted ADRs, especially `ADR-024`, `ADR-025`, and `ADR-026`;
+3. accepted ADRs, especially `ADR-024`, `ADR-025`, `ADR-026`, and `ADR-027`;
 4. the integrated R01-R17 master plan;
 5. the current R01-R17 round document;
 6. the cross-platform consistency specification;
@@ -42,13 +42,14 @@ Before changing code, read:
 2. `.agents/decisions/ADR-024-windows-from-zero-r01-r17.md`
 3. `.agents/decisions/ADR-025-multiplatform-release-pipeline.md`
 4. `.agents/decisions/ADR-026-subagent-model-routing.md`
-5. `.agents/decisions/ADR-008-r095-single-window-wire-budget.md`
-6. `.agents/decisions/ADR-009-r10-r12-phase4-closeout.md`
-7. `docs/RELEASE_REPORT_R18.1.md` and `docs/RELEASE_REPORT_v2.0.md`
-8. the supplied integrated R01-R17 plan, the current round document, the
+5. `.agents/decisions/ADR-027-windows-stage-candidate-validation.md`
+6. `.agents/decisions/ADR-008-r095-single-window-wire-budget.md`
+7. `.agents/decisions/ADR-009-r10-r12-phase4-closeout.md`
+8. `docs/RELEASE_REPORT_R18.1.md` and `docs/RELEASE_REPORT_v2.0.md`
+9. the supplied integrated R01-R17 plan, the current round document, the
    cross-platform consistency specification, and the Windows specialist
    reference
-9. the current handoff or fix record only when it is supplied in the task
+10. the current handoff or fix record only when it is supplied in the task
    context
 
 ## Mandatory subagent model routing
@@ -78,9 +79,12 @@ code.
 
 Keep atomic local commits per round or logical change. The implementation
 agent may prepare a stage candidate on a disposable local branch, but the
-dedicated version-sync owner performs at most one push per green stage after
-the stage gate and public-sanitization checks pass. Never force-push or move
-historical tags.
+dedicated version-sync owner may upload a documented draft candidate before
+physical Windows acceptance, as authorized by `ADR-027`. Candidate upload is
+not final integration. Merge to `main` remains one accepted integration point
+after automatic gates, Windows verifier evidence, independent acceptance,
+documentation parity, public sanitization and explicit user acceptance. Never
+force-push or move historical tags.
 
 Phase 5 (R13-R15), R15.5, R15.5S and R15.6 were confirmed passed by the user
 on 2026-11-23. R16 is explicitly authorized and its automated candidate has

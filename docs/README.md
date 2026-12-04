@@ -20,6 +20,10 @@
 - [MAC_EXECUTION_PLAN.md](./MAC_EXECUTION_PLAN.md)：Mac-only 实施边界。
 - [MULTIPLATFORM_RELEASE.md](./MULTIPLATFORM_RELEASE.md)：R01-R17 七阶段、
   阶段单次推送、最终单仓多平台 Release、标签/资产命名、CI 与回滚。
+- [workflows/WINDOWS_STAGE_VALIDATION_WORKFLOW.md](./workflows/WINDOWS_STAGE_VALIDATION_WORKFLOW.md)：
+  Windows 分阶段真机验证、验证包、CASE 分级、对话协作和上传节奏。
+- [reports/WINDOWS_STAGE_VALIDATION_REPORT.md](./reports/WINDOWS_STAGE_VALIDATION_REPORT.md)：
+  上述验证流程的审查结论、时间预算、风险与责任归属。
 - [releases/README.md](./releases/README.md)：Windows R01-R17 阶段报告索引。
 - [releases/DUAL_PLATFORM_v2.0.md](./releases/DUAL_PLATFORM_v2.0.md)：历史发布
   草案，非执行依据；最终发布说明在阶段七完成后重建。

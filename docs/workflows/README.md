@@ -18,6 +18,7 @@
 | `计划工作流.md` | 新功能、重构、架构演进 |
 | `程序修复工作流.md` | Bug、性能退步、效果纠偏 |
 | `UI审美与开源组件借鉴工作流.md` | 按契约裁剪的 UI、动效与音效候选能力 |
+| `WINDOWS_STAGE_VALIDATION_WORKFLOW.md` | Windows 分阶段真机验证、验证包、CASE 分级与多对话协作 |
 | `工作流完善调研与实施计划.md` | 设计依据与参考项目；日常使用不必打开，保留它供自测和追溯 |
 | `scripts/init_project_contract.sh` | 创建 `DRAFT` 契约和本地配置骨架 |
 | `scripts/capture_baseline.sh` | 在稳定 Git 引用上捕获可信基线 |

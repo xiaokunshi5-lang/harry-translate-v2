@@ -1,6 +1,6 @@
 ---
 schema_version: 1
-contract_version: 0.6.0
+contract_version: 0.6.1
 contract_status: CONFIRMED
 project_name: "HARRY Translate V2"
 initialized_at: "2026-11-22"
@@ -47,6 +47,7 @@ ui_contract_enabled: true
 | F-21 | R18.1 修复原生悬浮窗在历史 collapsed 配置下无法调整大小的问题，应用内部版本升为 `0.2.1`，当前公开发布标签为 `v2.0-r18.1-ready`；正式安装包必须与源码 release 同步 | 用户修复与公开同步指令、`ADR-023`、`docs/RELEASE_REPORT_R18.1.md` | `[已确认]` | 用户 / 2026-12-01 |
 | F-22 | Windows 客户端尚未开工；旧 W1-W6 文档、旧 Windows 分支与旧 Windows 报告均不作为输入。Windows 只按 R01-R17 七阶段执行，最终与 Mac 共用单仓多平台发布入口 | 用户最新指令、`ADR-024`、`ADR-025` | `[已确认]` | 用户 / 2026-12-04 |
 | F-23 | R01-R17 中适用于 Mac 的需求已在 Mac 开发期间逐轮实测、验证成功并回写为“已验证”；这些 Mac 结论继续作为 Windows 对等参考，不因 Windows 尚未开发而降级 | 用户最新说明、Mac 验收记录 | `[已确认]` | 用户 / 2026-12-04 |
+| F-24 | Windows 阶段候选可在真机验收前上传草稿 PR 和验证包；候选上传不等于阶段通过、合并或 Release。最终合并仍须自动门禁、Windows 真机、独立验收、文档一致和用户确认 | 用户最新指令、`ADR-027` | `[已确认]` | 用户 / 2026-12-04 |
 
 ## 1. 第一要义、成功与失败
 
@@ -178,7 +179,7 @@ ui_contract_enabled: true
 - 重大架构取舍写入 `.agents/decisions/ADR-xxx.md`；可执行不变量放入 `tests/`。
 - 删除或改变不变量提升主版本，新增原则提升次版本，措辞修正提升补丁版本。
 - 契约、证据命令、阈值或稳定基线变化后必须重新捕获基线。
-- 每轮形成原子本地提交；每阶段门禁与用户确认后才允许一次推送；不得创建或移动旧历史标签。
+- 每轮形成原子本地提交；阶段候选可上传草稿 PR 供 Windows 真机验证，但只有自动门禁、真机证据、独立验收、文档一致和用户确认后才允许合并到 `main`；不得创建或移动旧历史标签。
 
 ## 10. 用户确认清单
 

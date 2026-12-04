@@ -80,6 +80,7 @@ class ContractAndConfigTests(unittest.TestCase):
             "ADR-024-windows-from-zero-r01-r17.md",
             "ADR-025-multiplatform-release-pipeline.md",
             "ADR-026-subagent-model-routing.md",
+            "ADR-027-windows-stage-candidate-validation.md",
         }
         self.assertTrue(mandatory.issubset({path.name for path in paths}))
         for path in paths:
@@ -196,6 +197,20 @@ class ContractAndConfigTests(unittest.TestCase):
         self.assertNotIn("win-w", (ci + release).casefold())
         self.assertIn("v2.0-dual-platform-ready", release)
         self.assertNotIn("docs/releases/windows/W1.md", release)
+
+    def test_windows_stage_validation_standard_has_coordination_guards(self) -> None:
+        workflow = self.read("docs/workflows/WINDOWS_STAGE_VALIDATION_WORKFLOW.md")
+        report = self.read("docs/reports/WINDOWS_STAGE_VALIDATION_REPORT.md")
+        self.assertIn("ADR-027", workflow)
+        self.assertIn("independent-acceptance", workflow)
+        self.assertIn("S0/S1", workflow)
+        self.assertIn("write_lock", workflow)
+        self.assertIn("source_commit", workflow)
+        self.assertIn("artifact_sha256", workflow)
+        self.assertIn("BLOCKED-DOWNLOAD", workflow)
+        self.assertIn("release-blocked", workflow)
+        self.assertIn("原始验证报告不提交 Git", workflow)
+        self.assertIn("正式流程 owner", report)
 
 
 if __name__ == "__main__":

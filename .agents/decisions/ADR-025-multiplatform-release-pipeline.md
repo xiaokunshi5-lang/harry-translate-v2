@@ -4,7 +4,8 @@
 - **Date**: 2026-12-03
 - **Decision owner**: user-authorized multi-platform release setup
 - **Baseline reference**: `v2.0-r18.1-ready` (internal version `0.2.1`)
-- **Related**: `ADR-001`, `ADR-004`, `ADR-016`, `ADR-017`, `ADR-022`, `ADR-023`, `ADR-024`, `ADR-026`
+- **Related**: `ADR-001`, `ADR-004`, `ADR-016`, `ADR-017`, `ADR-022`,
+  `ADR-023`, `ADR-024`, `ADR-026`, `ADR-027`
 
 ## Background
 
@@ -39,9 +40,13 @@ before the next stage begins.
      - Stage 7: `R16`-`R17`
    - Use disposable local stage branches. Keep atomic commits per round or
      logical change. Do not use W1-W6 branch names or tags.
+   - `ADR-027` permits a documented draft candidate upload before physical
+     Windows acceptance. That upload is validation infrastructure, not the
+     final accepted integration point.
    - Merge or push a stage only once, after the full stage gate and user
-     confirmation pass. A failed candidate is replaced by a new candidate;
-     historical tags are never moved.
+     confirmation pass. The final accepted integration is performed once after
+     Windows verification and independent acceptance. A failed candidate is
+     superseded by a new recorded generation; historical tags are never moved.
    - Preserve all accepted macOS tags as immutable.
 
 3. **Artifacts and Release**
