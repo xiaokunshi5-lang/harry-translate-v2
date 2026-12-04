@@ -4,7 +4,7 @@ on:
   push:
     branches:
       - main
-      - "windows/**"
+      - "windows/stage-*"
   pull_request:
     branches:
       - main
@@ -93,13 +93,13 @@ jobs:
           cargo build --manifest-path src-tauri/Cargo.toml --features custom-protocol
 
   python-windows:
-    name: Python and Rust (Windows x64)
+    name: Windows stage contracts
     runs-on: windows-2022
     timeout-minutes: 45
     needs: frontend
-    # The clean R18.1 baseline is macOS-only until W1 lands. Run Windows
-    # gates only for windows/** branches and their pull requests.
-    if: (github.event_name == 'push' && startsWith(github.ref, 'refs/heads/windows/')) || (github.event_name == 'pull_request' && startsWith(github.head_ref, 'windows/')) || github.event_name == 'workflow_dispatch'
+    # Stage 1 adds Windows rollback, contract, hygiene and watchdog checks.
+    # Native/Tauri, audio and package gates are added in their authorized rounds.
+    if: (github.event_name == 'push' && startsWith(github.ref, 'refs/heads/windows/stage-')) || (github.event_name == 'pull_request' && startsWith(github.head_ref, 'windows/stage-')) || github.event_name == 'workflow_dispatch'
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -126,28 +126,23 @@ jobs:
         run: |
           .venv-v2\Scripts\python.exe -m ruff check app scripts tests switch_key.py
           .venv-v2\Scripts\python.exe -m compileall -q app server.py switch_key.py scripts tests
-      - name: Cross-platform and Windows tests
+      - name: Stage 1 Windows contracts
         run: |
-          .venv-v2\Scripts\python.exe -m pytest -q tests/ `
-            --ignore=tests/smoke/test_settings_ui_gate.py `
-            --ignore=tests/smoke/test_summary_widget_ui.py `
-            --ignore=tests/unit/test_repro_r155s_native_lifecycle.py `
-            --ignore=tests/unit/test_r155_bootstrap_runtime.py `
-            --ignore=tests/unit/test_bootstrap_config.py
-          .venv-v2\Scripts\python.exe -m pytest -q tests/core_regression/
-      - name: Mock smoke
-        run: .venv-v2\Scripts\python.exe scripts/smoke_e2e.py --mock
-      - name: Rust tests and build
-        run: |
-          cargo test --manifest-path src-tauri/Cargo.toml
-          cargo build --manifest-path src-tauri/Cargo.toml --features custom-protocol
+          .venv-v2\Scripts\python.exe -m pytest -q `
+            tests/unit/test_repo_bootstrap_layout.py `
+            tests/unit/test_win_bootstrap_and_scripts.py `
+            tests/unit/test_contract_and_config.py `
+            tests/unit/test_public_release_hygiene.py `
+            tests/unit/test_smoke_bootstrap.py
+          .venv-v2\Scripts\python.exe scripts/watchdog_gate.py --self-test
 
   windows-package:
     name: Windows package check
     runs-on: windows-2022
     timeout-minutes: 60
     needs: python-windows
-    if: github.event_name == 'workflow_dispatch' || startsWith(github.ref, 'refs/heads/windows/') || (github.event_name == 'pull_request' && startsWith(github.head_ref, 'windows/')) || startsWith(github.ref, 'refs/tags/win-w') || startsWith(github.ref, 'refs/tags/v2.0-dual-platform-ready')
+    # Packaging is introduced only by the authorized Stage 7 package round.
+    if: github.event_name == 'workflow_dispatch'
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5

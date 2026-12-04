@@ -3,12 +3,11 @@ name: Release
 on:
   push:
     tags:
-      - "win-w*-ok"
       - "v2.0-dual-platform-ready"
   workflow_dispatch:
     inputs:
       tag:
-        description: "Existing tag to release, e.g. win-w1-ok or v2.0-dual-platform-ready"
+        description: "Existing final dual-platform tag to release"
         required: true
         type: string
       prerelease:
@@ -119,17 +118,11 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           TAG: ${{ github.event_name == 'workflow_dispatch' && inputs.tag || github.ref_name }}
-          PRERELEASE: ${{ github.event_name == 'workflow_dispatch' && inputs.prerelease || startsWith(github.ref_name, 'win-w') }}
+          PRERELEASE: ${{ github.event_name == 'workflow_dispatch' && inputs.prerelease || false }}
         shell: bash
         run: |
           set -euo pipefail
           case "$TAG" in
-            win-w1-ok*) NOTES="docs/releases/windows/W1.md" ;;
-            win-w2-ok*) NOTES="docs/releases/windows/W2.md" ;;
-            win-w3-ok*) NOTES="docs/releases/windows/W3.md" ;;
-            win-w4-ok*) NOTES="docs/releases/windows/W4.md" ;;
-            win-w5-ok*) NOTES="docs/releases/windows/W5.md" ;;
-            win-w6-ok*) NOTES="docs/releases/windows/W6.md" ;;
             v2.0-dual-platform-ready) NOTES="docs/releases/DUAL_PLATFORM_v2.0.md" ;;
             *) NOTES="" ;;
           esac

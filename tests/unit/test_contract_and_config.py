@@ -31,7 +31,7 @@ class ContractAndConfigTests(unittest.TestCase):
             check=False,
         )
 
-    def test_contract_is_confirmed_and_has_mac_only_overrides(self) -> None:
+    def test_contract_is_confirmed_and_has_dual_platform_overrides(self) -> None:
         self.assertEqual(self.front_matter_value("contract_status"), "CONFIRMED")
         self.assertEqual(self.front_matter_value("confirmed_by"), "user")
         self.assertEqual(self.front_matter_value("perf_critical"), "true")
@@ -57,6 +57,10 @@ class ContractAndConfigTests(unittest.TestCase):
             "Mimi 14 项",
             "QuickTermBar",
             "零 Token 计量",
+            "Windows 10/11 x64",
+            "app/platform_io.py",
+            "NSIS",
+            "ADR-024",
         ]:
             with self.subTest(required=required):
                 self.assertIn(required, text)
@@ -73,6 +77,9 @@ class ContractAndConfigTests(unittest.TestCase):
             "ADR-007-rev01-qwen38-spec.md",
             "ADR-008-r095-single-window-wire-budget.md",
             "ADR-009-r10-r12-phase4-closeout.md",
+            "ADR-024-windows-from-zero-r01-r17.md",
+            "ADR-025-multiplatform-release-pipeline.md",
+            "ADR-026-subagent-model-routing.md",
         }
         self.assertTrue(mandatory.issubset({path.name for path in paths}))
         for path in paths:
@@ -153,26 +160,42 @@ class ContractAndConfigTests(unittest.TestCase):
         self.assertNotIn("echo 0", text)
         self.assertNotIn("TEST_CMD=\"\"", text)
 
-    def test_current_docs_have_no_windows_instructions(self) -> None:
-        docs = "\n".join(self.read(name) for name in ["README.md", "INSTALL.md", "TUTORIAL.md"])
-        for forbidden in [
+    def test_public_docs_cover_windows_contract_and_retired_command(self) -> None:
+        docs = "\n".join(
+            self.read(name)
+            for name in [
+                "AGENTS.md",
+                ".agents/PROJECT_CONTRACT.md",
+                "docs/MULTIPLATFORM_RELEASE.md",
+                "docs/README.md",
+                "docs/releases/README.md",
+            ]
+        )
+        for required in [
+            "ADR-024",
+            "R01-R17",
+            "Windows",
             "PowerShell",
-            ".venv\\Scripts",
-            "Win + P",
-            "taskkill",
             "WASAPI",
-            "msvcrt",
             "NSIS",
             "WebView2",
             ".bat",
             ".ps1",
         ]:
-            with self.subTest(forbidden=forbidden):
-                self.assertNotIn(forbidden, docs)
-        tutorial = self.read("TUTORIAL.md")
-        self.assertIn("./启动同传系统.command --legacy", tutorial)
-        self.assertIn("真实 DashScope", tutorial)
-        self.assertIn("单窗双语", tutorial)
+            with self.subTest(required=required):
+                self.assertIn(required, docs)
+        contract = self.read(".agents/PROJECT_CONTRACT.md")
+        self.assertIn("零 `wmic`", contract)
+        self.assertIn("不得使用 `wmic`", contract)
+
+    def test_active_workflows_use_seven_stage_r01_r17_semantics(self) -> None:
+        ci = self.read(".github/workflows/ci.yml")
+        release = self.read(".github/workflows/release.yml")
+        self.assertIn("windows/stage-*", ci)
+        self.assertIn("watchdog_gate.py --self-test", ci)
+        self.assertNotIn("win-w", (ci + release).casefold())
+        self.assertIn("v2.0-dual-platform-ready", release)
+        self.assertNotIn("docs/releases/windows/W1.md", release)
 
 
 if __name__ == "__main__":

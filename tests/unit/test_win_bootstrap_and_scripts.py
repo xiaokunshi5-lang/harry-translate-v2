@@ -4,7 +4,9 @@ import os
 import re
 import shutil
 import subprocess
+import sys
 import unittest
+import importlib.util
 from pathlib import Path
 
 
@@ -14,6 +16,7 @@ WINDOWS_SCRIPTS = (
     SCRIPTS / "rollback.ps1",
     SCRIPTS / "rollback.bat",
 )
+WATCHDOG = SCRIPTS / "watchdog_gate.py"
 
 
 def assert_crlf_without_bom(case: unittest.TestCase, path: Path) -> None:
@@ -120,6 +123,44 @@ class WindowsBootstrapAndScriptTests(unittest.TestCase):
         )
         self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
         self.assertIn("Usage", result.stdout + result.stderr)
+
+    def test_python_watchdog_uses_standard_library_and_exit_codes(self) -> None:
+        text = WATCHDOG.read_text(encoding="utf-8")
+        for token in ("101", "102", "103", "104", "105", "106", "107", "108"):
+            with self.subTest(token=token):
+                self.assertIn(token, text)
+        self.assertIn("adapt_command_for_platform", text)
+        self.assertIn(r".venv-v2\Scripts\python.exe", text)
+        self.assertNotIn("requests", text)
+
+    def test_python_watchdog_self_test_passes(self) -> None:
+        result = subprocess.run(
+            [sys.executable, str(WATCHDOG), "--self-test"],
+            cwd=ROOT,
+            text=True,
+            capture_output=True,
+            check=False,
+        )
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertIn("WATCHDOG SELF-TEST PASS", result.stdout)
+
+    def test_python_watchdog_exports_platform_helpers_for_ci(self) -> None:
+        spec = importlib.util.spec_from_file_location("watchdog_gate_under_test", WATCHDOG)
+        self.assertIsNotNone(spec)
+        self.assertIsNotNone(spec.loader)
+        module = importlib.util.module_from_spec(spec)
+        sys.modules[spec.name] = module
+        self.addCleanup(sys.modules.pop, spec.name, None)
+        spec.loader.exec_module(module)
+        self.assertEqual(
+            module.adapt_command_for_platform(
+                ".venv-v2/bin/python -m pytest -q tests/",
+                "Windows",
+            ),
+            r".venv-v2\Scripts\python.exe -m pytest -q tests/",
+        )
+        self.assertTrue(module.detect_cheat_hits("+@pytest.mark.skip"))
+        self.assertFalse(module.detect_cheat_hits("+def test_real_behavior():"))
 
 
 if __name__ == "__main__":

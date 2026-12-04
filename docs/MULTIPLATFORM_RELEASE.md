@@ -84,6 +84,12 @@
 - 可选 `WINDOWS_SIGN_THUMBPRINT` Authenticode 签名。
 - 发布说明必须写明 SmartScreen 风险、SHA-256 校验和证书状态。
 - 严禁建议关闭全局 Defender 或 SmartScreen。
+- 用户入口使用 CMD `.bat` 与 PowerShell 5.1 `.ps1`；进程排查使用
+  `Get-CimInstance Win32_Process`，不得调用已退役的 `wmic`。
+- Windows 音频先支持 WASAPI 设备探测、Stereo Mix 或 VB-Audio Virtual Cable，
+  缺失时回退麦克风；原生单应用 Process Loopback 仍待实施。
+- 安装器使用 NSIS，最小运行环境需要 WebView2 Runtime；最终 Release 同时
+  提供 NSIS 安装包与便携 ZIP。
 
 ## 6. 验证边界
 
