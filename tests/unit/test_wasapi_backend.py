@@ -157,6 +157,55 @@ class WasapiBackendTests(unittest.TestCase):
         self.assertEqual(candidate.preferred_input_device().index, 20)
         candidate.close()
 
+    def test_select_input_device_honors_name_index_and_missing_selector(self) -> None:
+        audio = FakeAudio(base_devices())
+        candidate = self.make_backend(audio)
+        devices = candidate.list_input_devices()
+        fallback = candidate.preferred_input_device()
+
+        self.assertEqual(
+            wasapi.select_input_device(
+                devices,
+                "麦克风 (WO Mic Device)",
+                fallback=fallback,
+            ).index,
+            18,
+        )
+        self.assertEqual(wasapi.select_input_device(devices, "20", fallback=fallback).index, 20)
+        self.assertEqual(wasapi.select_input_device(devices, "  ", fallback=fallback).index, 20)
+        with self.assertRaises(backend.AudioDeviceError):
+            wasapi.select_input_device(devices, "Missing Mic", fallback=fallback)
+        candidate.close()
+
+    def test_default_output_change_rebuilds_even_when_old_stream_stays_active(self) -> None:
+        audio = FakeAudio(base_devices())
+        candidate = self.make_backend(audio)
+        candidate.open_stream(device=22, callback=lambda _pcm: None)
+        old_stream = audio.streams[-1]
+        self.assertTrue(old_stream.active)
+        self.assertFalse(candidate._default_loopback_changed())
+        candidate._stop_event.set()
+        if candidate._watchdog is not None:
+            candidate._watchdog.join(timeout=1.0)
+        candidate._watchdog = None
+        candidate._stop_event.clear()
+
+        audio.devices[23] = device_info(
+            23,
+            "Headphones (USB) [Loopback]",
+            loopback=True,
+        )
+        audio.default_loopback = 23
+        self.assertTrue(old_stream.active)
+        self.assertTrue(candidate._default_loopback_changed())
+        self.assertEqual(candidate.default_output_change_count, 1)
+        self.assertTrue(candidate._recover_until_ready())
+
+        self.assertTrue(old_stream.closed)
+        self.assertEqual(audio.open_calls[-1]["input_device_index"], 23)
+        self.assertTrue(candidate.is_active())
+        candidate.close()
+
     def test_open_uses_native_rate_and_emits_exact_50ms_frames(self) -> None:
         audio = FakeAudio(base_devices())
         candidate = self.make_backend(audio)

@@ -18,6 +18,7 @@ import threading
 import time
 import uuid
 import shutil
+from collections.abc import Callable, Mapping
 from contextlib import asynccontextmanager, contextmanager
 from dataclasses import asdict
 from pathlib import Path
@@ -33,6 +34,7 @@ from fastapi.responses import FileResponse, JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
 
 from app.audio import AudioDeviceError, AudioPipeline, create_audio_backend
+from app.audio.mixer import PcmMixer
 from app.audio.device_probe import probe_system_audio
 from app.bypass.patch_worker import PatchWorker
 from app.bypass.summary_worker import SummaryWorker
@@ -77,14 +79,21 @@ class PortBindingError(RuntimeError):
 class AudioRuntime:
     """Open capture streams only while at least one subtitle client is active."""
 
-    def __init__(self, manager: SessionManager) -> None:
+    def __init__(
+        self,
+        manager: SessionManager,
+        *,
+        settings_provider: Callable[[], Mapping[str, Any]] | None = None,
+    ) -> None:
         self.manager = manager
         self.pipeline = AudioPipeline()
         self.system_pipeline = AudioPipeline()
         self.backend: Any | None = None
         self.backends: list[Any] = []
+        self.mixer: PcmMixer | None = None
         self.last_system_error: AudioDeviceError | None = None
         self.last_microphone_error: AudioDeviceError | None = None
+        self._settings_provider = settings_provider
         self._lock = threading.RLock()
         self._running = False
 
@@ -118,19 +127,111 @@ class AudioRuntime:
     def _on_system_audio(self, raw_pcm: bytes) -> None:
         self._emit_frames(self.system_pipeline, raw_pcm, enable_agc=False)
 
+    def _route_mixed(self, frame: bytes) -> None:
+        for channel in SUPPORTED_CHANNELS:
+            self.manager.route_audio_frame(channel, frame)
+
+    def _on_mix_microphone(self, raw_pcm: bytes) -> None:
+        mixer = self.mixer
+        if mixer is None:
+            self._on_microphone_audio(raw_pcm)
+            return
+        processed = self.pipeline.process_frame(raw_pcm, enable_agc=True)
+        for frame in mixer.push("microphone", processed):
+            self._route_mixed(frame)
+
+    def _on_mix_system(self, raw_pcm: bytes) -> None:
+        mixer = self.mixer
+        if mixer is None:
+            self._on_system_audio(raw_pcm)
+            return
+        for frame in mixer.push("system", raw_pcm):
+            self._route_mixed(frame)
+
+    def _load_settings(self) -> dict[str, Any]:
+        provider = self._settings_provider
+        if provider is None:
+            return {}
+        try:
+            settings = provider()
+        except Exception:
+            return {}
+        if isinstance(settings, Mapping):
+            return dict(settings)
+        return {}
+
+    def audio_warnings(self) -> list[dict[str, Any]]:
+        """Structured startup degradations that must reach the client."""
+
+        warnings: list[dict[str, Any]] = []
+        for source, error in (
+            ("microphone", self.last_microphone_error),
+            ("system", self.last_system_error),
+        ):
+            if error is None:
+                continue
+            warnings.append({"source": source, **error.as_dict()})
+        return warnings
+
+    def diagnostics(self) -> dict[str, Any]:
+        """Bounded runtime state for ``/api/health`` and test evidence."""
+
+        with self._lock:
+            backends = list(self.backends)
+            running = self._running
+            mixer = self.mixer
+        return {
+            "mode": str(getattr(self.manager, "audio_source", "") or ""),
+            "running": running,
+            "backends": [
+                {
+                    "index": getattr(backend, "device_index", None),
+                    "name": getattr(backend, "device_name", ""),
+                    "loopback": bool(getattr(backend, "is_loopback", False)),
+                    "rebuild_count": int(getattr(backend, "rebuild_count", 0) or 0),
+                    "default_output_change_count": int(
+                        getattr(backend, "default_output_change_count", 0) or 0
+                    ),
+                    "last_error": (
+                        backend.last_error.as_dict()
+                        if getattr(backend, "last_error", None) is not None
+                        else None
+                    ),
+                }
+                for backend in backends
+            ],
+            "mixer": mixer.snapshot() if mixer is not None else None,
+            "last_microphone_error": (
+                self.last_microphone_error.as_dict()
+                if self.last_microphone_error is not None
+                else None
+            ),
+            "last_system_error": (
+                self.last_system_error.as_dict()
+                if self.last_system_error is not None
+                else None
+            ),
+        }
+
     def _start_windows_streams(self) -> None:
-        from app.audio.wasapi import WasapiBackend
+        from app.audio.wasapi import WasapiBackend, select_input_device
 
         mode = str(getattr(self.manager, "audio_source", "microphone") or "microphone")
+        settings = self._load_settings()
+        input_selector = settings.get("input_device")
         plans: list[tuple[str, Any]] = []
+        self.mixer = None
         if mode in {"microphone", "both"}:
-            plans.append(("microphone", self._on_microphone_audio))
+            plans.append(("microphone", self._on_mix_microphone))
         if mode in {"system", "both"}:
-            plans.append(("system", self._on_system_audio))
+            plans.append(("system", self._on_mix_system))
         if not plans:
-            plans.append(("microphone", self._on_microphone_audio))
+            plans.append(("microphone", self._on_mix_microphone))
+        if mode == "both":
+            self.mixer = PcmMixer()
 
         opened: list[WasapiBackend] = []
+        opened_sources: set[str] = set()
         errors: list[AudioDeviceError] = []
         for source, callback in plans:
             backend = WasapiBackend()
@@ -138,7 +239,11 @@ class AudioRuntime:
                 if source == "system":
                     device = backend.default_loopback_device()
                 else:
-                    device = backend.preferred_input_device()
+                    device = select_input_device(
+                        backend.list_input_devices(),
+                        input_selector,
+                        fallback=backend.preferred_input_device(),
+                    )
                 backend.open_stream(device=device.index, callback=callback)
             except Exception as error:
                 backend.close()
@@ -158,8 +263,10 @@ class AudioRuntime:
                     self.last_microphone_error = wrapped
                 continue
             opened.append(backend)
+            opened_sources.add(source)
 
         if not opened:
+            self.mixer = None
             if errors:
                 raise errors[0]
             raise AudioDeviceError(
@@ -167,6 +274,8 @@ class AudioRuntime:
                 "没有可用的音频采集设备",
                 "检查 Windows 麦克风与播放设备后重试。",
             )
+        if self.mixer is not None and opened_sources != {"microphone", "system"}:
+            self.mixer = None
         self.backends = opened
         self.backend = opened[0]
         self._running = True
@@ -177,6 +286,7 @@ class AudioRuntime:
                 return True
             self.last_system_error = None
             self.last_microphone_error = None
+            self.mixer = None
             try:
                 if IS_WINDOWS:
                     self._start_windows_streams()
@@ -189,6 +299,7 @@ class AudioRuntime:
             except Exception:
                 backends, self.backends = self.backends, []
                 self.backend = None
+                self.mixer = None
                 self._running = False
                 for backend in backends:
                     backend.close()
@@ -199,6 +310,7 @@ class AudioRuntime:
         with self._lock:
             backends, self.backends = self.backends, []
             self.backend = None
+            self.mixer = None
             self._running = False
         for backend in backends:
             backend.close()
@@ -798,7 +910,11 @@ def create_app(
         audio_source=str(initial_settings.get("audio_input") or "microphone"),
     )
     session_persistence = SessionPersistenceManager(root)
-    runtime = AudioRuntime(manager) if enable_audio_capture else None
+    runtime = (
+        AudioRuntime(manager, settings_provider=lambda: store().load_settings())
+        if enable_audio_capture
+        else None
+    )
     catalog_path = root / "config" / "provider_catalog.json"
     if not catalog_path.is_file():
         catalog_path = BUNDLE_ROOT / "config" / "provider_catalog.json"
@@ -1118,6 +1234,18 @@ def create_app(
             audio_backend, devices, audio_error = "skipped", [], None
         else:
             audio_backend, devices, audio_error = _health_audio()
+        diagnostics_hook = getattr(runtime, "diagnostics", None) if runtime is not None else None
+        runtime_diagnostics = diagnostics_hook() if callable(diagnostics_hook) else None
+        if audio_error is None and runtime_diagnostics:
+            audio_error = (
+                runtime_diagnostics.get("last_microphone_error")
+                or runtime_diagnostics.get("last_system_error")
+            )
+            if audio_error is None:
+                for backend_state in runtime_diagnostics.get("backends", []):
+                    if backend_state.get("last_error"):
+                        audio_error = backend_state["last_error"]
+                        break
         engine_states = {
             channel: manager.current_state_event(channel) for channel in SUPPORTED_CHANNELS
         }
@@ -1134,6 +1262,7 @@ def create_app(
             "audio_backend": audio_backend,
             "audio_devices": devices,
             "audio_error": audio_error,
+            "audio_runtime": runtime_diagnostics,
             "env_exists": config.env_path.is_file(),
             "needs_setup": config.needs_setup,
             "key_mask": config.key_mask,
@@ -2118,6 +2247,19 @@ def create_app(
                                     "state": "error",
                                     "reason": error.code,
                                     "hint": error.hint,
+                                }
+                            )
+                    warnings_hook = getattr(runtime, "audio_warnings", None)
+                    if runtime is not None and runtime.is_running and callable(warnings_hook):
+                        for warning in warnings_hook():
+                            await websocket.send_json(
+                                {
+                                    "type": "audio_state",
+                                    "state": "degraded",
+                                    "reason": warning["code"],
+                                    "source": warning["source"],
+                                    "message": warning["message"],
+                                    "hint": warning["hint"],
                                 }
                             )
                     started = await controller.start()

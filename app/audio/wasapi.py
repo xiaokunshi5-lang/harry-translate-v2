@@ -15,6 +15,7 @@ import array
 import importlib
 import math
 import threading
+import time
 from typing import Any
 
 from app.audio.backend import (
@@ -31,6 +32,7 @@ WASAPI_HOST_API_TYPE = 13  # PortAudio paWASAPI
 RECOVERY_INTERVAL_SECONDS = 0.25
 RECOVERY_BACKOFF_MIN_SECONDS = 0.2
 RECOVERY_BACKOFF_MAX_SECONDS = 2.0
+DEVICE_CHECK_INTERVAL_SECONDS = 1.0
 VIRTUAL_INPUT_KEYWORDS = (
     "wo mic",
     "uu远程",
@@ -55,6 +57,55 @@ except ImportError:  # pragma: no cover - Python 3.13 fallback
 
 def _even_bytes(data: bytes) -> bytes:
     return data[:-1] if len(data) % 2 else data
+
+
+def select_input_device(
+    devices: list[AudioDeviceInfo],
+    selector: Any | None,
+    *,
+    fallback: AudioDeviceInfo,
+) -> AudioDeviceInfo:
+    """Resolve a persisted ``input_device`` selector against physical inputs.
+
+    The settings field is historically a device name string, but numeric
+    indices are accepted as well.  Exact names win over case-insensitive and
+    unique-substring matches.  A configured device that no longer exists raises
+    a structured error instead of silently recording from a different mic.
+    """
+
+    text = "" if selector is None else str(selector).strip()
+    if not text:
+        return fallback
+    physical = [device for device in devices if not device.is_loopback]
+    if not physical:
+        raise AudioDeviceError(
+            "input_device_missing",
+            "未找到可用的 Windows 麦克风",
+            "确认 Windows 麦克风已启用后重试。",
+        )
+    try:
+        wanted_index = int(text)
+    except ValueError:
+        wanted_index = None
+    if wanted_index is not None:
+        for device in physical:
+            if device.index == wanted_index:
+                return device
+    for device in physical:
+        if device.name == text:
+            return device
+    folded = text.casefold()
+    for device in physical:
+        if device.name.casefold() == folded:
+            return device
+    partial = [device for device in physical if folded in device.name.casefold()]
+    if len(partial) == 1:
+        return partial[0]
+    raise AudioDeviceError(
+        "input_device_missing",
+        f"未找到已配置的麦克风: {text}",
+        "在设置页重新选择 Windows 麦克风后重试。",
+    )
 
 
 class PCM16MonoResampler:
@@ -222,8 +273,31 @@ class WasapiBackend(AudioCaptureBackend):
         self._closed = True
         self._stop_event = threading.Event()
         self._watchdog: threading.Thread | None = None
+        self._last_device_check = 0.0
         self.last_error: AudioDeviceError | None = None
         self.rebuild_count = 0
+        self.default_output_change_count = 0
+
+    @property
+    def device_index(self) -> int | None:
+        return self._device_index
+
+    @property
+    def device_name(self) -> str:
+        return self._device_name
+
+    @property
+    def is_loopback(self) -> bool:
+        return self._is_loopback
+
+    def resolve_input_device(self, selector: Any | None) -> AudioDeviceInfo:
+        """Return the configured physical microphone or the preferred default."""
+
+        return select_input_device(
+            self.list_input_devices(),
+            selector,
+            fallback=self.preferred_input_device(),
+        )
 
     def _load_module(self) -> Any:
         if self._module is None:
@@ -421,6 +495,7 @@ class WasapiBackend(AudioCaptureBackend):
         self._device_index = int(info.get("index", -1))
         self._device_name = name
         self._is_loopback = loopback
+        self._last_device_check = time.monotonic()
         self._native_rate = native_rate
         self._native_channels = native_channels
         self._native_blocksize = native_blocksize
@@ -508,6 +583,42 @@ class WasapiBackend(AudioCaptureBackend):
                 active = False
             if not active:
                 self._recover_until_ready()
+                continue
+            if self._is_loopback:
+                now = time.monotonic()
+                if now - self._last_device_check >= DEVICE_CHECK_INTERVAL_SECONDS:
+                    self._last_device_check = now
+                    if self._default_loopback_changed():
+                        self._recover_until_ready()
+
+    def _default_loopback_changed(self) -> bool:
+        """Return whether the Windows default playback endpoint moved.
+
+        WASAPI loopback capture is bound to the endpoint that was default at
+        open time.  The old stream can stay ``is_active()`` after the user
+        switches playback devices, so the watchdog compares endpoint identity
+        and forces a rebuild instead of trusting activity alone.
+        """
+
+        if not self._is_loopback:
+            return False
+        audio = self._ensure_audio()
+        try:
+            info = audio.get_default_wasapi_loopback()
+            current_index = int(info.get("index", -1))
+            current_name = str(info.get("name") or "")
+        except Exception as error:
+            self.last_error = _wrap_backend_error(self.name, error)
+            return True
+        if current_index == self._device_index:
+            return False
+        self.default_output_change_count += 1
+        self.last_error = AudioDeviceError(
+            "audio_device_changed",
+            f"Windows 默认播放设备已切换到 {current_name or current_index}",
+            "正在重建系统音频回环流。",
+        )
+        return True
 
     def _recover_until_ready(self) -> bool:
         backoff = RECOVERY_BACKOFF_MIN_SECONDS
@@ -543,6 +654,13 @@ class WasapiBackend(AudioCaptureBackend):
             for device in devices
             if device.is_loopback == self._is_loopback
         ]
+        if self._is_loopback:
+            # Loopback capture is always bound to the current Windows default
+            # playback endpoint, so a moved default must win over the old name.
+            try:
+                return self._raw_device_info(self.default_loopback_device().index)
+            except AudioDeviceError:
+                pass
         for device in candidates:
             if device.name == self._device_name:
                 return self._raw_device_info(device.index)

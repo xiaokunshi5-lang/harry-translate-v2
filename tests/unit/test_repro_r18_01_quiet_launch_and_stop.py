@@ -79,8 +79,9 @@ async def asgi_http_request(
 class FakeAudioRuntime:
     instances: list["FakeAudioRuntime"] = []
 
-    def __init__(self, manager: Any) -> None:
+    def __init__(self, manager: Any, *, settings_provider: Any = None) -> None:
         self.manager = manager
+        self.settings_provider = settings_provider
         self.running = False
         self.start_calls = 0
         self.stop_calls = 0
@@ -98,6 +99,19 @@ class FakeAudioRuntime:
     def stop(self) -> None:
         self.stop_calls += 1
         self.running = False
+
+    def audio_warnings(self) -> list[dict[str, Any]]:
+        return []
+
+    def diagnostics(self) -> dict[str, Any]:
+        return {
+            "mode": str(getattr(self.manager, "audio_source", "") or ""),
+            "running": self.running,
+            "backends": [],
+            "mixer": None,
+            "last_microphone_error": None,
+            "last_system_error": None,
+        }
 
 
 class FakeController:
