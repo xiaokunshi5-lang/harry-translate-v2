@@ -1,9 +1,11 @@
-# HARRY Translate V2 Mac
+# HARRY Translate V2
 
-HARRY Translate 是在 Apple Silicon Mac 上运行的实时同传应用。它把会议或
-视频中的语音转成双语字幕，并提供热词、静默纠错和可选的重点总结。
+HARRY Translate 是实时同传应用。macOS Apple Silicon 正式版已经验收发布；
+Windows 10/11 x64 正在按 R01-R17 七阶段建设，当前尚未交付 Windows 客户端。
+应用把会议或视频中的语音转成双语字幕，并提供热词、静默纠错和可选的重点
+总结。
 
-当前正式版为 **v2.0-r18.1-ready**，应用内部版本为 **0.2.1**，支持
+macOS 当前正式版为 **v2.0-r18.1-ready**，应用内部版本为 **0.2.1**，支持
 macOS 13 及以上。R18.1 于 2026-12-01 修复原生悬浮窗在历史
 `collapsed` 配置下无法调整大小的问题，并同步更新了实际安装包。R18-01 至
 R18-04 的既有验收结论保持不变：
@@ -11,7 +13,7 @@ R18-04 的既有验收结论保持不变：
 唤回，退出应用会一并停止后台服务。打包脚本支持 Developer ID 签名和
 公证流程，但本次发布的 DMG 仍是 ad-hoc 包，没有经过 Apple 公证。
 
-## 下载正式版
+## 下载 macOS 正式版
 
 - [GitHub Release](https://github.com/xiaokunshi5-lang/harry-translate-v2-mac/releases/tag/v2.0-r18.1-ready)
 - [arm64 DMG 直接下载](https://github.com/xiaokunshi5-lang/harry-translate-v2-mac/releases/download/v2.0-r18.1-ready/HARRY.Translate_0.2.1_aarch64.dmg)
@@ -66,6 +68,11 @@ quarantine 说明，不得把它描述成已完成 Developer ID 公证的版本�
 
 - 源码、锁文件、构建脚本、测试和本地部署文档均已纳入仓库。
 - 正式版标签为 `v2.0-r18.1-ready`，GitHub Release 提供 arm64 `.dmg`。
+- Windows 仍处于 R01-R17 建设期，当前没有可下载的 Windows 安装包或便携包。
+- Windows Stage 1（R01-R02）候选只包含跨平台防灾回滚、契约、卫生检查和
+  Python 看门狗基线；它不会被描述为已交付 Windows 客户端。
+- Stage 1 候选的固定提交、验证包哈希、CASE 和 Windows 真机边界见
+  [阶段一报告](./docs/releases/windows/STAGE-1-R01-R02.md)。
 - R18.1 修复历史 collapsed 配置导致浮窗无法调整大小的问题；安装后显示
   `0.2.1`，旧 `0.2.0` 安装包不能用于判断本修复是否存在。
 - R18-01 至 R18-04 已于 2026-11-24 完成用户人工验收。
@@ -82,7 +89,7 @@ quarantine 说明，不得把它描述成已完成 Developer ID 公证的版本�
 
 ## 功能范围
 
-### 实时同传主链
+### macOS 实时同传主链
 
 - 16 kHz、800 样本、1600 字节、50 ms 音频切片。
 - 有界发送队列，队列满时丢弃最旧帧，不阻塞麦克风采集。
@@ -91,7 +98,7 @@ quarantine 说明，不得把它描述成已完成 Developer ID 公证的版本�
 - 快速切语时发送 `session.finish`、发布 `session_reset` 并过滤旧语种残句。
 - 物理麦克风使用温和 AGC；系统回环音频直通，不重复增益。
 
-### 字幕与原生窗口
+### macOS 字幕与原生窗口
 
 - 原文、译文和双语三种显示模式，原/译字号与主次视觉可独立配置。
 - 唯一原生字幕浮窗内部零按钮、零链接，保持纯黑背景和可拖动缩放。

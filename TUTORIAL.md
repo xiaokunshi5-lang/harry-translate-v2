@@ -1,8 +1,21 @@
-# HARRY Translate V2 Mac 使用与验收教程
+# HARRY Translate V2 使用与验收教程
 
-本教程用于验证正式版主链。自动门禁和 Mock 可以验证协议、窗口、状态机
-与本地服务；真实 DashScope 翻译质量、真实麦克风听感和真实系统回环设备
-必须由使用者在本机单独验收。
+本教程用于验证 macOS 正式版主链和 Windows 分阶段候选。自动门禁和 Mock
+可以验证协议、窗口、状态机与本地服务；真实 DashScope 翻译质量、真实
+麦克风听感和真实系统回环设备必须由使用者在本机单独验收。
+
+## Windows 当前状态
+
+Windows 10/11 x64 仍在按 R01-R17 建设，尚无 Windows 应用安装包。R01-R02
+阶段一当前只有防灾回滚、契约、卫生检查和跨平台看门狗基线，Windows 真机
+结论尚未产生，不能把 macOS 或 Runner 结果当作 Windows 交付。
+
+阶段一验证者只需使用固定提交对应的
+`windows-stage-1-r01-r02-validation.zip`，在 Windows 物理机核对包 SHA-256
+后运行 `validate-stage.cmd`。报告生成后通过受控渠道回传，公开区只记录
+CASE 摘要。固定哈希、覆盖项和未验证边界见
+[阶段一报告](./docs/releases/windows/STAGE-1-R01-R02.md)，协作规则见
+[Windows 分阶段真机验证流程](./docs/workflows/WINDOWS_STAGE_VALIDATION_WORKFLOW.md)。
 
 R18-01 至 R18-04 已于 2026-11-24 由用户全部验收通过。R18.1 于
 2026-12-01 修复原生悬浮窗无法调整大小的问题。下面第 1 节是从 R18.1
