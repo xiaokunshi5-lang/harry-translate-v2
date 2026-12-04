@@ -263,6 +263,74 @@ class AudioRuntimeTests(unittest.TestCase):
         self.assertEqual(runtime._refresh_retry_sources, {"microphone"})
         runtime.stop()
 
+    def test_mic_retry_still_rejects_other_device_at_old_numeric_index(self) -> None:
+        manager = FakeManager("both")
+        runtime = self.start_runtime(manager, {"input_device": "21"})
+        old_microphone = next(
+            item for item in FakeWasapiBackend.instances if item.device == 21
+        )
+        old_microphone.input_reenumeration_error = AudioDeviceError(
+            "input_device_missing",
+            "stale",
+        )
+        FakeWasapiBackend.devices = [
+            MIC,
+            AudioDeviceInfo(21, "Other Mic", 1, 48_000.0, False),
+            LOOPBACK,
+            HEADPHONES,
+        ]
+        FakeWasapiBackend.loopback_device = HEADPHONES
+        with (
+            patch("app.audio.wasapi.WasapiBackend", FakeWasapiBackend),
+            patch(
+                "app.audio.wasapi_native.native_default_render_friendly_name",
+                return_value="Headphones",
+            ),
+        ):
+            runtime._refresh_windows_streams(sources={"microphone"})
+            self.assertEqual(runtime._session_microphone_name, "Studio Mic")
+            self.assertEqual(runtime._session_microphone_selector, "21")
+            self.assertEqual(runtime._refresh_retry_sources, {"microphone"})
+            runtime._refresh_windows_streams(sources={"microphone"})
+
+        self.assertEqual([item.device for item in runtime.backends], [23])
+        self.assertIsNone(runtime.mixer)
+        self.assertIsNotNone(runtime.last_microphone_error)
+        self.assertEqual(
+            runtime.last_microphone_error.code,
+            "input_device_missing",
+        )
+        self.assertEqual(runtime._refresh_retry_sources, {"microphone"})
+        runtime.stop()
+
+    def test_mic_only_required_refresh_keeps_existing_loopback(self) -> None:
+        manager = FakeManager("microphone")
+        runtime = self.start_runtime(manager, {"input_device": "Studio Mic"})
+        manager.audio_source = "both"
+        old_microphone = next(
+            item for item in FakeWasapiBackend.instances if item.device == 21
+        )
+        old_microphone.input_reenumeration_error = AudioDeviceError(
+            "input_device_missing",
+            "stale",
+        )
+        FakeWasapiBackend.devices = [LOOPBACK]
+        FakeWasapiBackend.loopback_device = LOOPBACK
+        with patch("app.audio.wasapi.WasapiBackend", FakeWasapiBackend):
+            runtime._refresh_windows_streams(sources={"microphone"})
+
+        self.assertTrue(runtime.is_running)
+        self.assertIsNone(runtime._refresh_error)
+        self.assertIsNotNone(runtime.last_microphone_error)
+        self.assertEqual(
+            runtime.last_microphone_error.code,
+            "input_device_missing",
+        )
+        self.assertEqual([item.device for item in runtime.backends], [22])
+        self.assertIsNone(runtime.mixer)
+        self.assertEqual(runtime._refresh_retry_sources, {"microphone"})
+        runtime.stop()
+
     def test_system_retry_recovers_after_endpoint_returns(self) -> None:
         manager = FakeManager("both")
         runtime = self.start_runtime(manager)

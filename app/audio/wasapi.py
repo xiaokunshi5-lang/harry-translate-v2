@@ -38,6 +38,8 @@ RECOVERY_INTERVAL_SECONDS = 0.25
 RECOVERY_BACKOFF_MIN_SECONDS = 0.2
 RECOVERY_BACKOFF_MAX_SECONDS = 2.0
 DEVICE_CHECK_INTERVAL_SECONDS = 1.0
+INPUT_REENUMERATION_FAILURE_THRESHOLD = 3
+INPUT_REENUMERATION_COOLDOWN_SECONDS = 5.0
 VIRTUAL_INPUT_KEYWORDS = (
     "wo mic",
     "uu远程",
@@ -340,6 +342,8 @@ class WasapiBackend(AudioCaptureBackend):
         self._pending_reenumeration_name = ""
         self._pending_input_reenumeration_name = ""
         self._native_render_id = ""
+        self._strict_recovery_failures = 0
+        self._last_input_reenumeration_at = 0.0
 
     @property
     def device_index(self) -> int | None:
@@ -530,6 +534,8 @@ class WasapiBackend(AudioCaptureBackend):
         self._pending_reenumeration_name = ""
         self._pending_input_reenumeration_name = ""
         self._native_render_id = ""
+        self._strict_recovery_failures = 0
+        self._last_input_reenumeration_at = 0.0
 
         with self._stream_lock:
             if device is None:
@@ -794,20 +800,20 @@ class WasapiBackend(AudioCaptureBackend):
             except Exception:
                 pass
 
-    def _note_input_reenumeration_required(self) -> None:
-        """Signal a coordinated refresh when an explicit mic is not enumerated."""
+    def _note_input_reenumeration_required(self, detail: str = "") -> None:
+        """Signal a coordinated refresh when an explicit mic cannot be opened."""
 
         identity = self._device_name.strip()
         if not identity or identity == self._pending_input_reenumeration_name:
             return
         self._pending_input_reenumeration_name = identity
+        message = detail or f"显式麦克风尚未被音频库枚举: {identity}"
         error = AudioDeviceError(
             "input_device_missing",
-            f"显式麦克风尚未被音频库枚举: {identity}",
+            message,
             "重新连接 Windows 麦克风后重试。",
         )
         self.input_reenumeration_error = error
-        self.last_error = error
         callback = self._on_reenumeration_required
         if callback is not None:
             try:
@@ -818,6 +824,7 @@ class WasapiBackend(AudioCaptureBackend):
     def _clear_input_reenumeration_state(self) -> None:
         self._pending_input_reenumeration_name = ""
         self.input_reenumeration_error = None
+        self._strict_recovery_failures = 0
         if (
             self.last_error is not None
             and self.last_error.code == "input_device_missing"
@@ -839,7 +846,6 @@ class WasapiBackend(AudioCaptureBackend):
             self._note_input_reenumeration_required()
             self._stop_event.wait(DEVICE_CHECK_INTERVAL_SECONDS)
             return True
-        self._clear_input_reenumeration_state()
         return False
 
     def _clear_reenumeration_state(self) -> None:
@@ -903,6 +909,22 @@ class WasapiBackend(AudioCaptureBackend):
                     if isinstance(error, AudioDeviceError)
                     else _wrap_backend_error(self.name, error, device=self._device_index)
                 )
+                if not self._is_loopback and self._strict_device:
+                    self._strict_recovery_failures += 1
+                    if (
+                        self._strict_recovery_failures
+                        >= INPUT_REENUMERATION_FAILURE_THRESHOLD
+                        and time.monotonic() - self._last_input_reenumeration_at
+                        >= INPUT_REENUMERATION_COOLDOWN_SECONDS
+                    ):
+                        self._strict_recovery_failures = 0
+                        self._last_input_reenumeration_at = time.monotonic()
+                        self._note_input_reenumeration_required(
+                            "显式麦克风连续重建失败，缓存记录可能已损坏: "
+                            f"{self._device_name}; {self.last_error}"
+                        )
+                        self._stop_event.wait(DEVICE_CHECK_INTERVAL_SECONDS)
+                        return False
                 if self._stop_event.wait(backoff):
                     return False
                 backoff = min(RECOVERY_BACKOFF_MAX_SECONDS, backoff * 2)
@@ -917,6 +939,8 @@ class WasapiBackend(AudioCaptureBackend):
             self._open_locked(info)
             if self._is_loopback:
                 self._remember_native_render_id()
+            elif self._strict_device:
+                self._clear_input_reenumeration_state()
         return True
 
     def _resolve_strict_input_device(
@@ -925,9 +949,7 @@ class WasapiBackend(AudioCaptureBackend):
     ) -> AudioDeviceInfo:
         """Resolve the previously opened microphone without falling back."""
 
-        device = select_exact_input_device(devices, self._device_name)
-        self._clear_input_reenumeration_state()
-        return device
+        return select_exact_input_device(devices, self._device_name)
 
     def _resolve_recovery_device(self) -> dict[str, Any]:
         devices = self.list_input_devices()

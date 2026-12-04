@@ -72,8 +72,8 @@ SUPPORTED_PAGES = ("/", "/en", "/zh", "/split", "/settings", "/hud")
 IS_WINDOWS = os.name == "nt"
 WINDOWS_REFRESH_MAX_ATTEMPTS = 3
 WINDOWS_REFRESH_BACKOFF_SECONDS = 0.2
-WINDOWS_REFRESH_RECHECK_SECONDS = 30.0
-WINDOWS_REFRESH_RECHECK_MAX_SECONDS = 120.0
+WINDOWS_REFRESH_RECHECK_SECONDS = 10.0
+WINDOWS_REFRESH_RECHECK_MAX_SECONDS = 30.0
 OVERLAY_BINARY_CANDIDATES = (
     "src-tauri/target/debug/harry-translate-mac",
     "src-tauri/target/release/harry-translate-mac",
@@ -117,6 +117,8 @@ class AudioRuntime:
         self._refresh_retry_at = 0.0
         self._refresh_retry_sources: set[str] = set()
         self._refresh_retry_delay = WINDOWS_REFRESH_RECHECK_SECONDS
+        self._session_microphone_name = ""
+        self._session_microphone_selector: Any | None = None
 
     @property
     def is_running(self) -> bool:
@@ -390,6 +392,21 @@ class AudioRuntime:
         else:
             self.mixer = None
         self._running = bool(opened) or keep_alive
+        microphone = next(
+            (
+                backend
+                for backend in opened
+                if not bool(getattr(backend, "is_loopback", False))
+            ),
+            None,
+        )
+        if microphone is not None:
+            self._session_microphone_name = str(
+                getattr(microphone, "device_name", "") or ""
+            ).strip()
+            self._session_microphone_selector = getattr(
+                microphone, "device_selector", None
+            )
 
     def _start_windows_streams(self) -> None:
         mode = str(getattr(self.manager, "audio_source", "microphone") or "microphone")
@@ -613,6 +630,8 @@ class AudioRuntime:
     ) -> None:
         from app.audio.wasapi_native import native_default_render_friendly_name
 
+        settings = self._load_settings()
+        settings_selector = settings.get("input_device")
         with self._lock:
             previous_microphone = next(
                 (
@@ -622,11 +641,14 @@ class AudioRuntime:
                 ),
                 None,
             )
-            previous_microphone_name = str(
-                getattr(previous_microphone, "device_name", "") or ""
-            ).strip()
-            previous_microphone_selector = getattr(
-                previous_microphone, "device_selector", None
+            previous_microphone_name = (
+                self._session_microphone_name
+                or str(getattr(previous_microphone, "device_name", "") or "").strip()
+            )
+            previous_microphone_selector = (
+                self._session_microphone_selector
+                if self._session_microphone_selector is not None
+                else getattr(previous_microphone, "device_selector", None)
             )
             previous_sources = {
                 "system"
@@ -634,6 +656,12 @@ class AudioRuntime:
                 else "microphone"
                 for backend in self.backends
             }
+        if settings and previous_microphone_selector is not None and (
+            str(settings_selector or "").strip()
+            != str(previous_microphone_selector or "").strip()
+        ):
+            previous_microphone_name = ""
+            previous_microphone_selector = settings_selector
 
         mode = str(getattr(self.manager, "audio_source", "microphone") or "microphone")
         plans, mixer_enabled = self._windows_plans(mode)
@@ -691,7 +719,7 @@ class AudioRuntime:
                     return
                 self.last_microphone_error = None
                 self.last_system_error = None
-                settings = self._load_settings()
+                settings = self._load_settings() or settings
                 opened, opened_sources, _errors = self._open_windows_plans(
                     plans,
                     settings.get("input_device"),
@@ -740,7 +768,7 @@ class AudioRuntime:
                 getattr(self.manager, "audio_source", "microphone") or "microphone"
             )
             plans, mixer_enabled = self._windows_plans(mode)
-            settings = self._load_settings()
+            settings = self._load_settings() or settings
             opened, opened_sources, _errors = self._open_windows_plans(
                 plans,
                 settings.get("input_device"),
@@ -752,12 +780,14 @@ class AudioRuntime:
             kept_sources: set[str] = set()
             for backend in opened:
                 if bool(getattr(backend, "is_loopback", False)):
-                    if not self._loopback_follows_native([backend], native_name):
+                    if native_name and not self._loopback_follows_native(
+                        [backend], native_name
+                    ):
                         backend.close()
                         continue
                     kept_sources.add("system")
                 else:
-                    if not self._microphone_follows_previous(
+                    if previous_microphone_name and not self._microphone_follows_previous(
                         [backend],
                         previous_microphone_name,
                         previous_microphone_selector,
@@ -809,6 +839,8 @@ class AudioRuntime:
             self.last_microphone_error = None
             self._refresh_error = None
             self._refresh_count = 0
+            self._session_microphone_name = ""
+            self._session_microphone_selector = None
             self.mixer = None
             try:
                 if IS_WINDOWS:
@@ -832,6 +864,8 @@ class AudioRuntime:
     def stop(self) -> None:
         with self._lock:
             self._running = False
+            self._session_microphone_name = ""
+            self._session_microphone_selector = None
         self._stop_refresh_worker()
         self._close_backends()
 

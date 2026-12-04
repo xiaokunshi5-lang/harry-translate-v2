@@ -519,6 +519,50 @@ class WasapiBackendTests(unittest.TestCase):
             thread.join(timeout=1.0)
             self.assertFalse(thread.is_alive())
 
+    def test_strict_mic_cache_record_open_failure_signals_refresh(self) -> None:
+        devices = base_devices()
+        devices[21] = device_info(21, "Studio Mic", channels=1)
+        audio = FakeAudio(devices)
+        calls: list[wasapi.WasapiBackend] = []
+        candidate = wasapi.WasapiBackend(
+            module=make_module(audio),
+            device_selector="Studio Mic",
+            strict_device=True,
+            on_reenumeration_required=calls.append,
+        )
+        candidate.open_stream(device=21, callback=lambda _pcm: None)
+        candidate._stop_event.set()
+        if candidate._watchdog is not None:
+            candidate._watchdog.join(timeout=1.0)
+        candidate._watchdog = None
+        candidate._stop_event.clear()
+
+        # PortAudio still lists the original mic, but every open now fails.
+        audio.fail_open_times = 10**6
+        with (
+            patch.object(wasapi, "RECOVERY_BACKOFF_MIN_SECONDS", 0.01),
+            patch.object(wasapi, "RECOVERY_BACKOFF_MAX_SECONDS", 0.01),
+            patch.object(wasapi, "DEVICE_CHECK_INTERVAL_SECONDS", 0.01),
+            patch.object(wasapi, "INPUT_REENUMERATION_COOLDOWN_SECONDS", 0.0),
+        ):
+            self.assertFalse(candidate._recover_until_ready())
+
+        self.assertEqual(len(calls), 1)
+        self.assertIs(calls[0], candidate)
+        self.assertIsNotNone(candidate.input_reenumeration_error)
+        self.assertIn("连续重建失败", candidate.input_reenumeration_error.message)
+        self.assertEqual(candidate.last_error.code, "invalid_audio_device")
+
+        audio.fail_open_times = 0
+        with (
+            patch.object(wasapi, "RECOVERY_BACKOFF_MIN_SECONDS", 0.01),
+            patch.object(wasapi, "RECOVERY_BACKOFF_MAX_SECONDS", 0.01),
+            patch.object(wasapi, "DEVICE_CHECK_INTERVAL_SECONDS", 0.01),
+        ):
+            self.assertTrue(candidate._recover_until_ready())
+        self.assertIsNone(candidate.input_reenumeration_error)
+        candidate.close()
+
     def test_strict_mic_stale_cache_signals_reenumeration_once(self) -> None:
         devices = base_devices()
         devices[21] = device_info(21, "Studio Mic", channels=1)
