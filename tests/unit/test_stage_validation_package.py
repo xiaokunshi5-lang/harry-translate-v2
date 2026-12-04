@@ -4,8 +4,12 @@ import json
 import re
 import subprocess
 import sys
+import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
+
+from scripts.release import build_windows_stage_validation as builder
 
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -47,6 +51,24 @@ class StageValidationPackageTests(unittest.TestCase):
         )
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         self.assertIn("STAGE VALIDATION CHECK PASS", result.stdout)
+
+    def test_validation_builder_rejects_source_commit_from_another_checkout(self) -> None:
+        requested_commit = "1" * 40
+        checkout_commit = "2" * 40
+        git_results = {
+            ("status", "--porcelain"): "",
+            ("rev-parse", "--verify", f"{requested_commit}^{{commit}}"): requested_commit,
+            ("show", "-s", "--format=%ct", requested_commit): "0",
+            ("show", "-s", "--format=%cI", requested_commit): "1970-01-01T00:00:00Z",
+            ("rev-parse", "--verify", "HEAD^{commit}"): checkout_commit,
+            ("rev-parse", "--abbrev-ref", "HEAD"): "windows/stage-test",
+        }
+        with tempfile.TemporaryDirectory() as temp_dir:
+            output = Path(temp_dir) / "validation.zip"
+            with mock.patch.object(builder, "git", side_effect=lambda *args: git_results[args]):
+                with self.assertRaisesRegex(builder.BuildFailure, "checked-out HEAD"):
+                    builder.build_archive(1, output, requested_commit)
+            self.assertFalse(output.exists())
 
     def test_validation_scripts_avoid_retired_process_probe(self) -> None:
         needle = "w" + "mic"

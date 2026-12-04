@@ -157,6 +157,9 @@ def build_archive(stage: int, output: Path, source_commit: str) -> tuple[str, in
         raise BuildFailure("working tree must be clean before building the candidate package")
 
     resolved, captured_at, commit_time = commit_metadata(source_commit)
+    if resolved != git("rev-parse", "--verify", "HEAD^{commit}"):
+        raise BuildFailure("source commit must match the checked-out HEAD")
+
     with tempfile.TemporaryDirectory(prefix="harry-stage-validation-") as temporary:
         package_root = Path(temporary) / "package"
         package_root.mkdir(parents=True)
