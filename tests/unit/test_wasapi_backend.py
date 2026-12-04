@@ -314,6 +314,21 @@ class WasapiBackendTests(unittest.TestCase):
 
 
 class WasapiFactoryTests(unittest.TestCase):
+    def test_availability_uses_pyaudio_type_without_opening_hardware(self) -> None:
+        class PatchedPyAudio:
+            def __init__(self) -> None:
+                raise AssertionError("capability checks should not instantiate PyAudio")
+
+            def get_default_wasapi_loopback(self) -> None:
+                pass
+
+            def get_loopback_device_info_generator(self) -> None:
+                pass
+
+        module = types.SimpleNamespace(PyAudio=PatchedPyAudio)
+        self.assertTrue(wasapi.WasapiBackend(module=module).is_available())
+        self.assertFalse(wasapi.WasapiBackend(module=types.SimpleNamespace(PyAudio=object)).is_available())
+
     def test_auto_factory_prefers_wasapi_on_windows(self) -> None:
         with (
             patch.object(backend, "IS_WINDOWS", True),

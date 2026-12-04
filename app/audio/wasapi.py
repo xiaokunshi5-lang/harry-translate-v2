@@ -238,8 +238,10 @@ class WasapiBackend(AudioCaptureBackend):
             module = self._load_module()
         except AudioDeviceError:
             return False
-        return hasattr(module, "get_default_wasapi_loopback") and hasattr(
-            module, "get_loopback_device_info_generator"
+        audio_type = getattr(module, "PyAudio", None)
+        return all(
+            callable(getattr(audio_type, method, None))
+            for method in ("get_default_wasapi_loopback", "get_loopback_device_info_generator")
         )
 
     def _ensure_audio(self) -> Any:
