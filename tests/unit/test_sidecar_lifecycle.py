@@ -11,7 +11,8 @@ import unittest
 import urllib.request
 from pathlib import Path
 
-from app.main import bind_server_socket, write_runtime_state
+from app.main import bind_server_socket, write_runtime_port, write_runtime_state
+from app.secure_io import windows_private_acl
 from tests.sidecar_support import read_sidecar_ready
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -20,6 +21,29 @@ LOCAL_OPENER = urllib.request.build_opener(urllib.request.ProxyHandler({}))
 
 
 class SidecarLifecycleTests(unittest.TestCase):
+    @unittest.skipUnless(os.name == "nt", "Windows runtime ACL test")
+    def test_windows_runtime_files_apply_private_acl(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            port_path = root / "runtime_port"
+            state_path = root / "runtime_state.json"
+            lock_path = root / "runtime_state.json.lock"
+            write_runtime_port(port_path, 8765)
+            self.assertTrue(write_runtime_state(
+                state_path,
+                port=8765,
+                pid=os.getpid(),
+                project_root=root,
+                frontend_fingerprint="test-fingerprint",
+                overlay_control_url=None,
+                instance_token="test-instance",
+            ))
+            self.assertEqual(port_path.read_text(encoding="utf-8").strip(), "8765")
+            self.assertEqual(json.loads(state_path.read_text(encoding="utf-8"))["pid"], os.getpid())
+            for path in (port_path, state_path, lock_path):
+                with self.subTest(path=path.name):
+                    self.assertTrue(windows_private_acl(path))
+
     def test_runtime_state_refuses_live_owner_without_terminating_it(self) -> None:
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)

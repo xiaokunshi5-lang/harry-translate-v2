@@ -49,6 +49,12 @@ from app.engines import (
 )
 from app.glossary import GlossaryPersistError, GlossaryStore, QUERY_CATEGORIES
 from app.platform_lock import exclusive_file_lock
+from app.secure_io import (
+    assert_safe_parent_path,
+    assert_safe_regular_target,
+    atomic_write_text,
+    secure_file,
+)
 from app.session_manager import (
     SUPPORTED_CHANNELS,
     SessionController,
@@ -663,6 +669,9 @@ def bind_server_socket(
 
 
 def write_runtime_port(path: Path, port: int) -> None:
+    if IS_WINDOWS:
+        atomic_write_text(path, f"{port}\n")
+        return
     path.parent.mkdir(parents=True, exist_ok=True)
     temp_name = ""
     try:
@@ -700,13 +709,19 @@ def read_runtime_state(path: Path) -> dict[str, Any]:
 def runtime_state_file_lock(path: Path) -> Any:
     """Serialize runtime-state ownership checks across Sidecar processes."""
 
-    path.parent.mkdir(parents=True, exist_ok=True)
     lock_path = path.with_name(f"{path.name}.lock")
+    if IS_WINDOWS:
+        assert_safe_parent_path(lock_path)
+        assert_safe_regular_target(lock_path)
+    path.parent.mkdir(parents=True, exist_ok=True)
     with lock_path.open("a+b") as lock_handle:
-        try:
-            os.chmod(lock_path, 0o600)
-        except OSError:
-            pass
+        if IS_WINDOWS:
+            secure_file(lock_path)
+        else:
+            try:
+                os.chmod(lock_path, 0o600)
+            except OSError:
+                pass
         with exclusive_file_lock(lock_handle):
             yield
 
@@ -772,6 +787,10 @@ def _runtime_state_matches(
 
 
 def _write_runtime_state_unlocked(path: Path, payload: dict[str, Any]) -> None:
+    if IS_WINDOWS:
+        content = json.dumps(payload, ensure_ascii=False, separators=(",", ":"))
+        atomic_write_text(path, content + "\n")
+        return
     temp_name = ""
     try:
         with tempfile.NamedTemporaryFile(
