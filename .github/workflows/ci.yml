@@ -158,12 +158,13 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           .venv-v2\Scripts\python.exe scripts/release/build_windows_stage_validation.py --check
 
-      - name: Fetch locked Rust dependencies for offline Python tests
-        run: cargo fetch --locked --manifest-path src-tauri/Cargo.toml
-      - name: Windows Python regressions
-        run: .venv-v2\Scripts\python.exe -m pytest -q
       - name: Windows native tests
+        env:
+          HARRY_TEST_PYTHON: ${{ github.workspace }}\.venv-v2\Scripts\python.exe
         run: cargo test --locked --manifest-path src-tauri/Cargo.toml
+      - name: Windows Python regressions
+        # The desktop contract invokes Cargo offline and reuses the native build.
+        run: .venv-v2\Scripts\python.exe -m pytest -q
 
   windows-package:
     name: Windows package check
