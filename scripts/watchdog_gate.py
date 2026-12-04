@@ -152,6 +152,7 @@ def command_environment() -> dict[str, str]:
     environment = dict(os.environ)
     environment["PYTHONPATH"] = environment.get("PYTHONPATH") or "."
     environment["PYTHONUTF8"] = "1"
+    environment["PYTHONIOENCODING"] = "utf-8"
     return environment
 
 
@@ -175,7 +176,8 @@ def run_shell(
         shell=True,
         executable=shell_executable(),
         input=input_text,
-        text=True,
+        encoding="utf-8",
+        errors="backslashreplace",
         capture_output=capture,
         check=False,
     )
@@ -192,7 +194,8 @@ def run_argv(
         cwd=ROOT,
         env=command_environment(),
         input=input_text,
-        text=True,
+        encoding="utf-8",
+        errors="backslashreplace",
         capture_output=capture,
         check=False,
     )
