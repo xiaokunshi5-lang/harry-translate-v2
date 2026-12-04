@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import os
 import shutil
 import subprocess
 import tempfile
@@ -53,8 +54,14 @@ class RollbackScriptTests(unittest.TestCase):
         return result.stdout.strip()
 
     def rollback(self, *args: str) -> subprocess.CompletedProcess[str]:
+        command = [str(ROLLBACK), *args]
+        if os.name == "nt":
+            git_exec = Path(subprocess.check_output(["git", "--exec-path"], text=True).strip())
+            bash = git_exec.parents[2] / "bin" / "bash.exe"
+            self.assertTrue(bash.is_file(), "Git for Windows with Git Bash is required")
+            command = [str(bash), ROLLBACK.as_posix(), *args]
         return subprocess.run(
-            [str(ROLLBACK), *args],
+            command,
             cwd=self.repo,
             text=True,
             capture_output=True,

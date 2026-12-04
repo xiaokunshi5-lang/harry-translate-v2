@@ -133,7 +133,9 @@ jobs:
             tests/unit/test_contract_and_config.py `
             tests/unit/test_public_release_hygiene.py `
             tests/unit/test_smoke_bootstrap.py `
-            tests/unit/test_release_assets.py
+            tests/unit/test_release_assets.py `
+            tests/unit/test_rollback_scripts.py `
+            tests/core_regression/test_main_fastpath.py::StaticSafetyTests::test_v1_key_switcher_still_imports_without_certifi
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           .venv-v2\Scripts\python.exe scripts/watchdog_gate.py --self-test
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
