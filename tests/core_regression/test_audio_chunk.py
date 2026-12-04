@@ -3,6 +3,7 @@ from __future__ import annotations
 import array
 import importlib
 import statistics
+import subprocess
 import sys
 import threading
 import time
@@ -141,9 +142,18 @@ class AudioMathFallbackTests(unittest.TestCase):
 
 class AudioBackendTests(unittest.TestCase):
     def test_module_import_does_not_require_optional_backends(self) -> None:
-        module = importlib.reload(backend)
-        self.assertTrue(hasattr(module, "SoundDeviceBackend"))
-        self.assertTrue(hasattr(module, "PyAudioBackend"))
+        probe = """
+import sys
+sys.modules.update(sounddevice=None, pyaudio=None, pyaudiowpatch=None)
+from app.audio import backend
+assert hasattr(backend, "SoundDeviceBackend")
+assert hasattr(backend, "PyAudioBackend")
+"""
+        result = subprocess.run(
+            [sys.executable, "-c", probe], capture_output=True, text=True, timeout=15,
+            check=False,
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
 
     def test_auto_factory_prefers_mock_sounddevice(self) -> None:
         fake_sounddevice = types.SimpleNamespace()
