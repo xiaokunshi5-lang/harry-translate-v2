@@ -226,12 +226,7 @@ pub(crate) fn show_primary_overlay_window(app: &tauri::AppHandle) -> Result<(), 
         .ok_or_else(|| "overlay_window_missing".to_string())?;
     configure_macos_overlay_window(&window, NativePanelKind::Overlay)?;
     #[cfg(windows)]
-    {
-        window.show().map_err(|error| error.to_string())?;
-        if !window.is_visible().map_err(|error| error.to_string())? {
-            return Err("overlay_window_not_visible".into());
-        }
-    }
+    super::win32_presentation::set_overlay_visible(&window, true)?;
     #[cfg(not(windows))]
     show_macos_panel(app, PRIMARY_OVERLAY_LABEL)?;
     if let Some(server) = app.try_state::<OverlayControlServer>() {
@@ -246,10 +241,7 @@ pub(crate) fn hide_primary_overlay(app: &tauri::AppHandle) -> Result<(), String>
         let window = app
             .get_webview_window(PRIMARY_OVERLAY_LABEL)
             .ok_or_else(|| "overlay_window_missing".to_string())?;
-        window.hide().map_err(|error| error.to_string())?;
-        if window.is_visible().map_err(|error| error.to_string())? {
-            return Err("overlay_window_still_visible".into());
-        }
+        super::win32_presentation::set_overlay_visible(&window, false)?;
     }
     #[cfg(not(windows))]
     hide_macos_panel(app, PRIMARY_OVERLAY_LABEL)?;

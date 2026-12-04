@@ -14,3 +14,6 @@ pub mod tray;
 pub mod work_area;
 
 pub use overlay::MAX_OVERLAY_WINDOWS;
+
+#[cfg(windows)]
+mod win32_presentation;
