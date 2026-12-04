@@ -160,6 +160,17 @@ jobs:
           cache-dependency-path: frontend/package-lock.json
       - run: npm ci --prefix frontend
       - run: uv sync --frozen --python ${{ env.PYTHON_VERSION }}
+      - name: Verify Windows packaging scripts
+        shell: pwsh
+        run: |
+          $required = @(
+            "scripts/windows/package-windows.ps1",
+            "scripts/windows/package-windows-portable.ps1"
+          )
+          $missing = $required | Where-Object { -not (Test-Path $_ -PathType Leaf) }
+          if ($missing) {
+            throw "Windows packaging is not implemented yet. Missing required scripts: $($missing -join ', ')"
+          }
       - name: Install cargo-tauri
         run: cargo install tauri-cli --version 2.9.4 --locked
       - name: Build NSIS installer and portable ZIP

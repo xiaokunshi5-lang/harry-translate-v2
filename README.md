@@ -17,7 +17,7 @@ macOS 版本已经发布并在用，Windows 版本正在同一个源码树里开
 
 macOS 上已经可用的部分：实时同传主链、全屏可用的原生字幕浮窗、原生设置窗口、250 条精选热词、静默纠错、默认关闭的重点总结、菜单栏恢复入口。
 
-Windows 目前只有源码级的开发流程：Python 侧、前端和 Rust 宿主可以单独构建，CI 里有 Windows x64 的检查任务，会在 `windows/stage-*` 分支上执行。界面、原生窗口、音频采集和安装包都没有落地，阶段候选分支、CI 通过或 Mock 结果都不等于 Windows 交付。
+Windows 端已有部分前端与原生宿主代码，并配置了 Windows x64 CI 检查；这些实现仍在开发和验证中。Windows 安装包尚未完成，也没有 Windows 10/11 真机验收。阶段候选分支、CI 通过或 Mock 结果都不等于 Windows 交付。
 
 这个仓库是 HARRY Translate V2 唯一的源码、测试、文档、CI 和发布仓库。旧的 `harry-translate-v2-mac` 地址会重定向到这里。历史 W1-W6 文档只作归档保留，不作为计划或验收依据。
 

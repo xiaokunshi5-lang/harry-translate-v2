@@ -34,9 +34,10 @@ user acceptance evidence is complete.
 7. Keep one writer in a shared worktree at a time. Do not include local archives,
    credentials or unrelated user changes in a candidate.
 
-Consult `docs/releases/README.md` for current stage status and
-`docs/workflows/WINDOWS_STAGE_VALIDATION_WORKFLOW.md` for the verifier process.
-The stage report is a factual record, not a replacement roadmap.
+Consult `docs/releases/README.md` for the stage state present in this branch.
+Use the current R01-R17 plan and the stage's supplied verifier record for
+acceptance details; those task-specific records are not duplicated here. A
+stage report is a factual record, not a replacement roadmap.
 
 ## CI Scope
 

@@ -21,6 +21,25 @@ Generated output, local environment state, credentials, user configuration,
 logs, exports, screenshots and validation artifacts do not belong in the source
 tree or release commit.
 
+## Path And Naming Rules
+
+- Keep product code in `app/`, `frontend/` and `src-tauri/`; do not add another
+  runtime tree at the repository root.
+- Put shared automation in `scripts/`, with operating-system-specific tools in
+  `scripts/macos/` or `scripts/windows/`. Keep release-only tooling in
+  `scripts/release/`.
+- Keep tests under `tests/`, grouped by test purpose or product area. Reusable
+  fixtures belong under the test suite, not beside application entry points.
+- Put maintained product and engineering references in `docs/`. Historical
+  material belongs in a clearly labeled archive and must not be indexed as an
+  active plan.
+- Use names that describe purpose. Keep established user-facing launch files
+  and compatibility paths in place until their callers, tests and install
+  expectations can be migrated together.
+- Ignore local credentials, user data, OS metadata, caches, logs, crash dumps,
+  test output and build artifacts. Track only safe examples, source assets and
+  reproducible lockfiles.
+
 ## Active Sources Of Truth
 
 - Project state and safety boundaries: `AGENTS.md`.
@@ -57,6 +76,27 @@ These are findings, not changes made by this repository-governance update:
 5. **Reusable workflow kit.** `docs/workflows/` contains reusable templates and
    helper scripts as well as project-facing references. It remains optional;
    simplify or separate it only after updating its bootstrap tests and links.
+6. **Root-level entry points.** The Chinese `.command` launchers, `start.sh`,
+   `server.py` and `switch_key.py` remain at the root for compatibility and
+   discoverability. Consolidate them only with an explicit migration of tests,
+   guides and user workflows.
+7. **Windows packaging.** CI contains a manual packaging job, but its two
+   PowerShell package scripts are not yet present. The job now reports this
+   state explicitly and must not be treated as a working package pipeline.
+8. **Tauri sidecar placeholder.**
+   `src-tauri/binaries/harry-sidecar-aarch64-apple-darwin` is a small tracked
+   development launcher, not a compiled application binary. Packaging replaces
+   it with the standalone sidecar; do not mistake it for a stray build artifact.
+9. **Workflow-kit copies.**
+   `docs/workflows/scripts/` contains portable copies of root helper scripts;
+   four pairs currently match byte-for-byte and two have drifted. The workflow
+   test also exists in both `tests/` and `docs/workflows/tests/`. These copies
+   are not linked, so future edits should identify which version is authoritative
+   and update or remove duplicates deliberately.
+10. **Similar release-template names.**
+    `docs/releases/DUAL_PLATFORM_v2.0.md` is the active final-release template;
+    a different retired template with the same basename remains in the W1-W6
+    archive. Use the path, not the basename, when referring to either file.
 
 ## Change Hygiene
 
