@@ -62,7 +62,7 @@ class RollbackScriptTests(unittest.TestCase):
         return subprocess.run(
             command,
             cwd=self.repo,
-            text=True,
+            encoding="utf-8",
             capture_output=True,
             check=False,
         )
