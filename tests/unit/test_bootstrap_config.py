@@ -20,6 +20,7 @@ from websocket import create_connection
 
 from app.config_store import ConfigStore, KeyValidator
 from app.main import PortBindingError, bind_server_socket, create_app
+from tests.shell_support import bash_executable
 from tests.sidecar_support import read_sidecar_ready, stop_sidecar
 
 
@@ -365,15 +366,19 @@ class BootstrapScriptTests(unittest.TestCase):
             with self.subTest(forbidden=forbidden):
                 self.assertNotIn(forbidden, combined)
         self.assertIn(".venv-v2", combined)
-        result = subprocess.run(
-            ["bash", "-n", str(launcher), str(bootstrap)],
-            cwd=ROOT,
-            capture_output=True,
-            text=True,
-            check=False,
-        )
-        self.assertEqual(result.returncode, 0, result.stderr)
+        for script in (launcher, bootstrap):
+            with self.subTest(script=script.name):
+                result = subprocess.run(
+                    [bash_executable(), "-n", script.relative_to(ROOT).as_posix()],
+                    cwd=ROOT,
+                    capture_output=True,
+                    encoding="utf-8",
+                    errors="replace",
+                    check=False,
+                )
+                self.assertEqual(result.returncode, 0, result.stderr)
 
+    @unittest.skipIf(os.name == "nt", "macOS bootstrap fixture requires POSIX file modes")
     def test_prepare_only_initializes_env_without_overwriting(self) -> None:
         bootstrap_source = ROOT / "scripts" / "bootstrap_macos.sh"
         self.assertTrue(bootstrap_source.is_file())

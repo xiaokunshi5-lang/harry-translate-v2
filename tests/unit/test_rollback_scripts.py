@@ -7,6 +7,8 @@ import tempfile
 import unittest
 from pathlib import Path
 
+from tests.shell_support import bash_executable
+
 
 ROOT = Path(__file__).resolve().parents[2]
 ROLLBACK = ROOT / "scripts" / "rollback.sh"
@@ -56,10 +58,7 @@ class RollbackScriptTests(unittest.TestCase):
     def rollback(self, *args: str) -> subprocess.CompletedProcess[str]:
         command = [str(ROLLBACK), *args]
         if os.name == "nt":
-            git_exec = Path(subprocess.check_output(["git", "--exec-path"], text=True).strip())
-            bash = git_exec.parents[2] / "bin" / "bash.exe"
-            self.assertTrue(bash.is_file(), "Git for Windows with Git Bash is required")
-            command = [str(bash), ROLLBACK.as_posix(), *args]
+            command = [bash_executable(), ROLLBACK.as_posix(), *args]
         return subprocess.run(
             command,
             cwd=self.repo,

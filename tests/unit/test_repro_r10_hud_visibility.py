@@ -15,6 +15,8 @@ import subprocess
 import unittest
 from pathlib import Path
 
+from tests.shell_support import bash_executable
+
 ROOT = Path(__file__).resolve().parents[2]
 
 
@@ -32,7 +34,7 @@ class TestReproR10HudVisibility(unittest.TestCase):
         self.assertIn("--desktop", desktop_text)
 
         parsed = subprocess.run(
-            ["bash", "-n", str(desktop_launcher)],
+            [bash_executable(), "-n", desktop_launcher.relative_to(ROOT).as_posix()],
             cwd=ROOT,
             capture_output=True,
             text=True,

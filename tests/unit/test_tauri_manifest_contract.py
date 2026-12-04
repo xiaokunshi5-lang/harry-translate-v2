@@ -7,6 +7,8 @@ import subprocess
 import unittest
 from pathlib import Path
 
+from tests.shell_support import bash_executable
+
 ROOT = Path(__file__).resolve().parents[2]
 SRC_TAURI = ROOT / "src-tauri"
 
@@ -85,7 +87,7 @@ class TauriManifestContractTests(unittest.TestCase):
         self.assertTrue(package_script.is_file())
         self.assertTrue(os.access(package_script, os.X_OK))
         parsed = subprocess.run(
-            ["bash", "-n", str(package_script)],
+            [bash_executable(), "-n", package_script.relative_to(ROOT).as_posix()],
             cwd=ROOT,
             capture_output=True,
             text=True,

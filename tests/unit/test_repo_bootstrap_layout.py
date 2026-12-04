@@ -5,6 +5,8 @@ import subprocess
 import unittest
 from pathlib import Path
 
+from tests.shell_support import bash_executable
+
 
 ROOT = Path(__file__).resolve().parents[2]
 
@@ -88,12 +90,7 @@ class RepositoryBootstrapLayoutTests(unittest.TestCase):
     def test_shell_scripts_parse(self) -> None:
         scripts = sorted((ROOT / "scripts").glob("*.sh"))
         scripts.extend([ROOT / "start.sh", ROOT / "启动同传系统.command"])
-        bash = "bash"
-        if os.name == "nt":
-            git_exec = Path(subprocess.check_output(["git", "--exec-path"], text=True).strip())
-            bash_path = git_exec.parents[2] / "bin" / "bash.exe"
-            self.assertTrue(bash_path.is_file(), "Git for Windows with Git Bash is required")
-            bash = str(bash_path)
+        bash = bash_executable()
 
         for script in scripts:
             with self.subTest(script=script.name):

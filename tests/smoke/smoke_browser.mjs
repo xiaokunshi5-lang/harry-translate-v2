@@ -11,6 +11,10 @@ export function resolveBrowser(chromium) {
         os.homedir(),
         "Library/Caches/ms-playwright/chromium_headless_shell-1254/chrome-headless-shell-mac-arm64/chrome-headless-shell",
       ),
+      path.join(
+        os.homedir(),
+        "Library/Caches/ms-playwright/chromium-1254/chrome-mac-arm64/Google Chrome for Testing.app/Contents/MacOS/Google Chrome for Testing",
+      ),
     );
   } else if (process.platform === "win32") {
     const roots = [process.env.ProgramFiles, process.env["ProgramFiles(x86)"], process.env.LocalAppData];

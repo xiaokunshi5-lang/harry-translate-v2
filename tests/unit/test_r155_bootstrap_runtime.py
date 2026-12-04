@@ -21,6 +21,7 @@ ROOT = Path(__file__).resolve().parents[2]
 PLACEHOLDER = "sk-your-dashscope-api-key-here"
 
 
+@unittest.skipIf(os.name == "nt", "macOS bootstrap fixtures require POSIX shell and venv layout")
 class BootstrapRuntimeTests(unittest.TestCase):
     def test_prepare_only_never_acquires_or_removes_the_launch_lock(self) -> None:
         bootstrap_source = ROOT / "scripts" / "bootstrap_macos.sh"

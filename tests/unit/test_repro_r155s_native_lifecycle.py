@@ -26,23 +26,8 @@ DISPLAY_SOURCE_PATHS = (
 SUMMARY_LAYOUT_GATE_SCRIPT = r"""
 const fs = require("node:fs");
 const path = require("node:path");
+const { pathToFileURL } = require("node:url");
 const { chromium } = require("playwright-core");
-
-const candidates = [
-  "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
-  path.join(
-    process.env.HOME || "",
-    "Library/Caches/ms-playwright/chromium_headless_shell-1254/chrome-headless-shell-mac-arm64/chrome-headless-shell",
-  ),
-  path.join(
-    process.env.HOME || "",
-    "Library/Caches/ms-playwright/chromium-1254/chrome-mac-arm64/Google Chrome for Testing.app/Contents/MacOS/Google Chrome for Testing",
-  ),
-];
-const executablePath = candidates.find((candidate) => fs.existsSync(candidate));
-if (!executablePath) {
-  throw new Error("No compatible Chrome executable found");
-}
 
 const themeCss = fs
   .readFileSync("src/styles/theme.css", "utf8")
@@ -62,8 +47,10 @@ function toJson(rect) {
 }
 
 (async () => {
+  const resolver = pathToFileURL(path.resolve("../tests/smoke/smoke_browser.mjs"));
+  const { resolveBrowser } = await import(resolver.href);
   const browser = await chromium.launch({
-    executablePath,
+    executablePath: resolveBrowser(chromium),
     headless: true,
     args: ["--no-sandbox"],
   });
@@ -349,21 +336,6 @@ class NativeLifecycleReproductionTests(unittest.TestCase):
             (FRONTEND / "node_modules" / "playwright-core").is_dir(),
             "run npm ci in frontend before pytest",
         )
-        chrome_candidates = (
-            Path("/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"),
-            Path.home()
-            / "Library/Caches/ms-playwright/chromium_headless_shell-1254/"
-            "chrome-headless-shell-mac-arm64/chrome-headless-shell",
-            Path.home()
-            / "Library/Caches/ms-playwright/chromium-1254/"
-            "chrome-mac-arm64/Google Chrome for Testing.app/Contents/MacOS/"
-            "Google Chrome for Testing",
-        )
-        self.assertTrue(
-            any(candidate.is_file() for candidate in chrome_candidates),
-            "a compatible Chrome/Chromium executable is required",
-        )
-
         environment = os.environ.copy()
         result = subprocess.run(
             ["node", "-e", SUMMARY_LAYOUT_GATE_SCRIPT],
