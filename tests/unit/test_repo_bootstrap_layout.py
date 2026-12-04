@@ -18,9 +18,11 @@ class RepositoryBootstrapLayoutTests(unittest.TestCase):
             "app/glossary",
             "config",
             "docs/workflows",
+            "exports",
             "frontend",
             "glossary_bank",
             "legacy/v1",
+            "logs",
             "scripts",
             "src-tauri",
             "tests/unit",
@@ -55,7 +57,7 @@ class RepositoryBootstrapLayoutTests(unittest.TestCase):
             with self.subTest(executable=relative):
                 self.assertTrue(os.access(ROOT / relative, os.X_OK))
 
-    def test_ignore_and_line_ending_contract_is_mac_only(self) -> None:
+    def test_ignore_and_line_ending_contract_is_dual_platform(self) -> None:
         ignore = (ROOT / ".gitignore").read_text(encoding="utf-8")
         attributes = (ROOT / ".gitattributes").read_text(encoding="utf-8")
 
@@ -75,8 +77,9 @@ class RepositoryBootstrapLayoutTests(unittest.TestCase):
 
         self.assertIn("*.command text eol=lf", attributes)
         self.assertIn("*.py text eol=lf", attributes)
-        self.assertNotIn("*.bat", attributes)
-        self.assertNotIn("*.ps1", attributes)
+        self.assertIn("*.bat text eol=crlf", attributes)
+        self.assertIn("*.cmd text eol=crlf", attributes)
+        self.assertIn("*.ps1 text eol=crlf", attributes)
 
     def test_shell_scripts_parse(self) -> None:
         scripts = sorted((ROOT / "scripts").glob("*.sh"))
@@ -89,20 +92,10 @@ class RepositoryBootstrapLayoutTests(unittest.TestCase):
         )
         self.assertEqual(result.returncode, 0, result.stderr)
 
-    def test_no_windows_only_entrypoints_were_created(self) -> None:
-        windows_files = [
-            path
-            for path in ROOT.rglob("*")
-            if path.is_file()
-            and ".git" not in path.parts
-            and ".venv" not in path.parts
-            and not any(part.startswith(".venv-") for part in path.parts)
-            and ".tmp" not in path.parts
-            and "node_modules" not in path.parts
-            and "target" not in path.parts
-            and path.suffix.lower() in {".bat", ".ps1"}
-        ]
-        self.assertEqual(windows_files, [])
+    def test_windows_rollback_entrypoints_exist(self) -> None:
+        for relative in ["scripts/rollback.ps1", "scripts/rollback.bat"]:
+            with self.subTest(path=relative):
+                self.assertTrue((ROOT / relative).is_file())
 
 
 if __name__ == "__main__":
