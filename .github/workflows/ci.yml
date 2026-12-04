@@ -84,6 +84,8 @@ jobs:
         run: |
           .venv-v2/bin/python -m ruff check app scripts tests switch_key.py
           .venv-v2/bin/python -m compileall -q app server.py switch_key.py scripts tests
+      - name: Fetch locked Rust dependencies for offline Python tests
+        run: cargo fetch --locked --manifest-path src-tauri/Cargo.toml
       - name: Python tests
         run: |
           .venv-v2/bin/python -m pytest -q tests/

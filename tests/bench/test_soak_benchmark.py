@@ -211,10 +211,9 @@ def test_bounded_cleaner_matches_full_history_reference_semantics() -> None:
 
 def test_thousand_card_session_converges_with_bounded_cleaner_state() -> None:
     # Windows CPU accounting ticks can contribute more than 20% of a batch.
-    # Use high-resolution elapsed time and a median to limit scheduler outliers.
-    on_windows = sys.platform == "win32"
-    batch_clock_ns = time.perf_counter_ns if on_windows else time.process_time_ns
-    ratios = [_run_thousand_card_soak(batch_clock_ns) for _ in range(5 if on_windows else 1)]
+    batch_clock_ns = time.perf_counter_ns if sys.platform == "win32" else time.process_time_ns
+    # Repeat independent sessions so a single slow 100-item batch cannot set the ratio.
+    ratios = [_run_thousand_card_soak(batch_clock_ns) for _ in range(5)]
 
     assert statistics.median(ratios) <= MAX_TAIL_HEAD_RATIO, f"batch ratios: {ratios}"
 
