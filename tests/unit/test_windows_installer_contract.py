@@ -29,6 +29,13 @@ class WindowsInstallerContractTests(unittest.TestCase):
         self.assertTrue(HOOKS.is_file(), HOOKS)
         self.assertTrue(ENGLISH.is_file(), ENGLISH)
 
+    def test_silent_install_checks_installed_version_before_writing(self) -> None:
+        hooks = HOOKS.read_text(encoding="utf-8")
+        self.assertIn('ReadRegStr $HarryInstalledVersion SHCTX "${UNINSTKEY}" "DisplayVersion"', hooks)
+        self.assertIn('SemverCompare "${VERSION}" "$HarryInstalledVersion"', hooks)
+        self.assertIn('${If} $HarryInstalledVersion = -1', hooks)
+        self.assertIn('!macro NSIS_HOOK_PREINSTALL\n  !insertmacro HarryRejectDowngrade', hooks)
+
     def test_sidecar_presence_is_checked_without_process_kill(self) -> None:
         text = HOOKS.read_text(encoding="utf-8")
 

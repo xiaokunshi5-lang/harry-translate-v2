@@ -1,5 +1,6 @@
 ; HARRY Translate Windows NSIS hooks.
-; - Downgrades are blocked by tauri.windows.conf.json.
+; - Tauri config covers the maintenance page. The preinstall hook also checks
+;   the installed version, because silent installs bypass that page.
 ; - Install/uninstall refuse while Sidecar is alive; no process-name killing.
 ; - HARRY user data is not deleted by this hook. The Tauri uninstall checkbox
 ;   only removes Tauri/WebView2 bundle cache, as stated by the custom English
@@ -8,6 +9,7 @@
 !include LogicLib.nsh
 
 Var HarrySidecarProbe
+Var HarryInstalledVersion
 
 !macro HarryAbortIfSidecarRunning Phase
   nsis_tauri_utils::FindProcessCurrentUser "harry-sidecar.exe"
@@ -22,7 +24,24 @@ Var HarrySidecarProbe
   ${EndIf}
 !macroend
 
+!macro HarryRejectDowngrade
+  ReadRegStr $HarryInstalledVersion SHCTX "${UNINSTKEY}" "DisplayVersion"
+  ${If} $HarryInstalledVersion != ""
+    nsis_tauri_utils::SemverCompare "${VERSION}" "$HarryInstalledVersion"
+    Pop $HarryInstalledVersion
+    ${If} $HarryInstalledVersion = -1
+      IfSilent HarryDowngradeSilent 0
+      MessageBox MB_OK|MB_ICONSTOP "A newer HARRY Translate version is already installed."
+      Abort
+      HarryDowngradeSilent:
+        SetErrorLevel 3
+        Abort
+    ${EndIf}
+  ${EndIf}
+!macroend
+
 !macro NSIS_HOOK_PREINSTALL
+  !insertmacro HarryRejectDowngrade
   !insertmacro HarryAbortIfSidecarRunning PreInstall
 !macroend
 
