@@ -22,6 +22,11 @@ use {std::os::windows::process::CommandExt, tauri::Manager};
 
 const HEALTH_TIMEOUT: Duration = Duration::from_secs(10);
 const FAST_HEALTH_INTERVAL: Duration = Duration::from_millis(25);
+// The Windows one-file Sidecar must drain Uvicorn and finish its bootloader
+// cleanup before the host closes the job and terminates remaining processes.
+#[cfg(windows)]
+const GRACEFUL_EXIT_TIMEOUT: Duration = Duration::from_secs(4);
+#[cfg(not(windows))]
 const GRACEFUL_EXIT_TIMEOUT: Duration = Duration::from_millis(1500);
 #[cfg(unix)]
 const SIGTERM_EXIT_TIMEOUT: Duration = Duration::from_millis(300);
