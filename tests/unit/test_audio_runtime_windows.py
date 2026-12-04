@@ -496,6 +496,55 @@ class AudioRuntimeTests(unittest.TestCase):
         self.assertIsNone(runtime.last_microphone_error)
         runtime.stop()
 
+    def test_refresh_ignores_other_device_at_old_numeric_index(self) -> None:
+        manager = FakeManager("both")
+        runtime = self.start_runtime(manager, {"input_device": "21"})
+        self.assertEqual(
+            next(item for item in FakeWasapiBackend.instances if item.device == 21).device,
+            21,
+        )
+        FakeWasapiBackend.devices = [
+            MIC,
+            AudioDeviceInfo(21, "Other Mic", 1, 48_000.0, False),
+            LOOPBACK,
+            HEADPHONES,
+        ]
+        FakeWasapiBackend.loopback_device = HEADPHONES
+
+        self.refresh_runtime(runtime, "Headphones")
+
+        self.assertTrue(runtime.is_running)
+        self.assertIsNone(runtime._refresh_error)
+        self.assertIsNone(runtime.mixer)
+        self.assertEqual([item.device for item in runtime.backends], [23])
+        self.assertIsNotNone(runtime.last_microphone_error)
+        self.assertEqual(
+            runtime.last_microphone_error.code,
+            "input_device_missing",
+        )
+        runtime.stop()
+
+    def test_refresh_recovers_original_numeric_mic_at_new_index(self) -> None:
+        manager = FakeManager("both")
+        runtime = self.start_runtime(manager, {"input_device": "21"})
+        FakeWasapiBackend.devices = [
+            MIC,
+            AudioDeviceInfo(21, "Other Mic", 1, 48_000.0, False),
+            LOOPBACK,
+            HEADPHONES,
+            AudioDeviceInfo(25, "Studio Mic", 1, 48_000.0, False),
+        ]
+        FakeWasapiBackend.loopback_device = HEADPHONES
+
+        self.refresh_runtime(runtime, "Headphones")
+
+        self.assertTrue(runtime.is_running)
+        self.assertIsNone(runtime._refresh_error)
+        self.assertIsNone(runtime.last_microphone_error)
+        self.assertIsNotNone(runtime.mixer)
+        self.assertEqual(sorted(item.device for item in runtime.backends), [23, 25])
+        runtime.stop()
+
     def test_macos_path_keeps_single_default_stream(self) -> None:
         manager = FakeManager("both")
         runtime = AudioRuntime(manager)  # type: ignore[arg-type]

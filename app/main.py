@@ -280,7 +280,11 @@ class AudioRuntime:
         previous_microphone_name: str = "",
         previous_microphone_selector: Any | None = None,
     ) -> tuple[list[Any], set[str], list[AudioDeviceError]]:
-        from app.audio.wasapi import WasapiBackend, select_input_device
+        from app.audio.wasapi import (
+            WasapiBackend,
+            select_exact_input_device,
+            select_input_device,
+        )
 
         opened: list[Any] = []
         opened_sources: set[str] = set()
@@ -304,27 +308,23 @@ class AudioRuntime:
                 else:
                     devices = backend.list_input_devices()
                     fallback = backend.preferred_input_device()
-                    try:
+                    selector_text = str(input_selector or "").strip()
+                    previous_selector_text = str(
+                        previous_microphone_selector or ""
+                    ).strip()
+                    if (
+                        previous_microphone_name
+                        and selector_text.isdigit()
+                        and selector_text == previous_selector_text
+                    ):
+                        device = select_exact_input_device(
+                            devices,
+                            previous_microphone_name,
+                        )
+                    else:
                         device = select_input_device(
                             devices,
                             input_selector,
-                            fallback=fallback,
-                        )
-                    except AudioDeviceError:
-                        previous = str(previous_microphone_name or "").strip()
-                        selector_text = str(input_selector or "").strip()
-                        previous_selector_text = str(
-                            previous_microphone_selector or ""
-                        ).strip()
-                        if (
-                            not previous
-                            or not selector_text.isdigit()
-                            or selector_text != previous_selector_text
-                        ):
-                            raise
-                        device = select_input_device(
-                            devices,
-                            previous,
                             fallback=fallback,
                         )
                 backend.open_stream(device=device.index, callback=callback)

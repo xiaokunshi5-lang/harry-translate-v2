@@ -583,6 +583,62 @@ class WasapiBackendTests(unittest.TestCase):
         self.assertEqual(audio.open_calls[-1]["input_device_index"], 20)
         candidate.close()
 
+    def test_strict_numeric_recovery_ignores_other_device_at_old_index(self) -> None:
+        devices = base_devices()
+        devices[21] = device_info(21, "Studio Mic", channels=1)
+        audio = FakeAudio(devices)
+        candidate = wasapi.WasapiBackend(
+            module=make_module(audio),
+            device_selector="21",
+            strict_device=True,
+        )
+        candidate.open_stream(device=21, callback=lambda _pcm: None)
+        candidate._stop_event.set()
+        if candidate._watchdog is not None:
+            candidate._watchdog.join(timeout=1.0)
+        candidate._watchdog = None
+        candidate._stop_event.clear()
+
+        audio.devices[21] = device_info(21, "Other Mic", channels=1)
+        opens_before = len(audio.open_calls)
+        with self.assertRaises(backend.AudioDeviceError) as raised:
+            candidate._rebuild_once()
+        self.assertEqual(raised.exception.code, "input_device_missing")
+        self.assertEqual(len(audio.open_calls), opens_before)
+        self.assertEqual(candidate.device_name, "Studio Mic")
+
+        audio.devices[25] = device_info(25, "Studio Mic", channels=1)
+        self.assertTrue(candidate._rebuild_once())
+        self.assertEqual(audio.open_calls[-1]["input_device_index"], 25)
+        candidate.close()
+
+    def test_strict_recovery_reports_ambiguous_exact_name(self) -> None:
+        devices = base_devices()
+        devices[21] = device_info(21, "Studio Mic", channels=1)
+        audio = FakeAudio(devices)
+        candidate = wasapi.WasapiBackend(
+            module=make_module(audio),
+            device_selector="21",
+            strict_device=True,
+        )
+        candidate.open_stream(device=21, callback=lambda _pcm: None)
+        candidate._stop_event.set()
+        if candidate._watchdog is not None:
+            candidate._watchdog.join(timeout=1.0)
+        candidate._watchdog = None
+        candidate._stop_event.clear()
+
+        del audio.devices[21]
+        audio.devices[25] = device_info(25, "Studio Mic", channels=1)
+        audio.devices[26] = device_info(26, "Studio Mic", channels=1)
+        opens_before = len(audio.open_calls)
+        with self.assertRaises(backend.AudioDeviceError) as raised:
+            candidate._rebuild_once()
+        self.assertEqual(raised.exception.code, "input_device_missing")
+        self.assertIn("同名", raised.exception.message)
+        self.assertEqual(len(audio.open_calls), opens_before)
+        candidate.close()
+
     def test_close_is_user_stop_and_disables_rebuild(self) -> None:
         audio = FakeAudio(base_devices())
         candidate = self.make_backend(audio)

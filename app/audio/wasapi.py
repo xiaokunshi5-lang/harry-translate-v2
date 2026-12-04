@@ -113,6 +113,45 @@ def select_input_device(
     )
 
 
+def select_exact_input_device(
+    devices: list[AudioDeviceInfo],
+    name: str,
+) -> AudioDeviceInfo:
+    """Resolve exactly one physical device by its exact PortAudio name.
+
+    Recovery must keep the device identity that was actually opened.  Matching
+    by a numeric index is unsafe after Windows re-enumerates endpoints: the old
+    index can belong to a different microphone.  Ambiguous exact names are
+    reported instead of guessing.
+    """
+
+    text = str(name or "").strip()
+    if not text:
+        raise AudioDeviceError(
+            "input_device_missing",
+            "未找到已配置的 Windows 麦克风",
+            "在设置页重新选择 Windows 麦克风后重试。",
+        )
+    exact = [
+        device
+        for device in devices
+        if not device.is_loopback and device.name == text
+    ]
+    if len(exact) == 1:
+        return exact[0]
+    if len(exact) > 1:
+        raise AudioDeviceError(
+            "input_device_missing",
+            f"存在多个同名 Windows 麦克风: {text}",
+            "在设置页重新选择具体的 Windows 麦克风后重试。",
+        )
+    raise AudioDeviceError(
+        "input_device_missing",
+        f"未找到已配置的麦克风: {text}",
+        "在设置页重新选择 Windows 麦克风后重试。",
+    )
+
+
 class PCM16MonoResampler:
     """Convert interleaved signed 16-bit PCM to 16-bit mono at a target rate."""
 
@@ -829,32 +868,9 @@ class WasapiBackend(AudioCaptureBackend):
         self,
         devices: list[AudioDeviceInfo],
     ) -> AudioDeviceInfo:
-        """Resolve an explicit microphone without falling back to another."""
+        """Resolve the previously opened microphone without falling back."""
 
-        physical = [device for device in devices if not device.is_loopback]
-        if not physical:
-            raise AudioDeviceError(
-                "input_device_missing",
-                "未找到可用的 Windows 麦克风",
-                "确认 Windows 麦克风已启用后重试。",
-            )
-        fallback = physical[0]
-        selector_text = str(self._device_selector or "").strip()
-        candidates = [self._device_selector]
-        if selector_text.isdigit():
-            candidates.append(self._device_name)
-        for candidate in candidates:
-            if not str(candidate or "").strip():
-                continue
-            try:
-                return select_input_device(devices, candidate, fallback=fallback)
-            except AudioDeviceError:
-                continue
-        raise AudioDeviceError(
-            "input_device_missing",
-            f"未找到已配置的麦克风: {self._device_selector or self._device_name}",
-            "在设置页重新选择 Windows 麦克风后重试。",
-        )
+        return select_exact_input_device(devices, self._device_name)
 
     def _resolve_recovery_device(self) -> dict[str, Any]:
         devices = self.list_input_devices()
