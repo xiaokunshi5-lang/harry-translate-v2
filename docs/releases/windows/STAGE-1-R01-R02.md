@@ -30,6 +30,12 @@ CPU time and the same performance threshold.
 The Windows gate tests watchdog output on non-UTF-8 parent locales. It
 checks that both launch paths preserve the child exit code, Unicode failure
 signatures and invalid output bytes.
+ On a clean Windows checkout of the accepted
+baseline commit, run `python scripts/capture_baseline.py <stable-ref>` with
+that checkout's configured workflow commands. Then run the watchdog against
+its candidate with the captured local evidence. The Windows watchdog rejects
+baselines captured on another platform. The evidence stays in the checkout's
+ignored `.agents/baseline` directory.
 
 On Windows, pytest reports six native macOS bootstrap fixtures as
 deselected. They exercise POSIX file modes, Bash runtime and the macOS venv

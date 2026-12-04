@@ -304,6 +304,24 @@ def normalized_failure_signatures(output: str) -> set[str]:
     return signatures
 
 
+def extract_failure_signatures(
+    result: subprocess.CompletedProcess[str], signature_command: str,
+) -> set[str]:
+    stdout, stderr = result.stdout or "", result.stderr or ""
+    if not signature_command:
+        return normalized_failure_signatures(stdout) | normalized_failure_signatures(stderr)
+
+    output = stdout + ("\n" if stdout and stderr and not stdout.endswith("\n") else "") + stderr
+    extracted = run_shell(adapt_command_for_platform(signature_command), input_text=output)
+    if extracted.returncode != 0:
+        raise GateFailure(106, f"failure signature command exited with status {extracted.returncode}")
+    return {
+        f"SIGNATURE:{line.strip().removeprefix('SIGNATURE:')}"
+        for line in (extracted.stdout or "").splitlines()
+        if line.strip()
+    }
+
+
 def detect_cheat_hits(text: str) -> list[str]:
     return [line for line in text.splitlines() if CHEAT_PATTERN.search(line)]
 
@@ -335,13 +353,16 @@ def build_gate_state(settings: dict[str, str]) -> GateState:
     if "{{" in contract_path.read_text(encoding="utf-8"):
         raise GateFailure(106, "project contract still contains template placeholders")
     if not (baseline_dir / "manifest.env").is_file():
-        raise GateFailure(106, "missing trusted baseline; run capture_baseline.sh first")
+        capture = "scripts/capture_baseline.py" if os.name == "nt" else "scripts/capture_baseline.sh"
+        raise GateFailure(106, f"missing trusted baseline; run {capture} first")
     expected_digest = (baseline_dir / "evidence.sha256").read_text(encoding="utf-8").strip()
     if not expected_digest:
         raise GateFailure(106, "baseline evidence digest is missing")
     if evidence_digest(baseline_dir) != expected_digest:
         raise GateFailure(104, "baseline evidence was modified")
     manifest = read_manifest(baseline_dir / "manifest.env")
+    if os.name == "nt" and manifest.get("BASELINE_PLATFORM") != "Windows":
+        raise GateFailure(106, "trusted baseline must be captured on Windows")
     if not (baseline_dir / "signature.cmd").is_file():
         raise GateFailure(106, "baseline failure-signature command is missing")
     if sha256_file(contract_path) != manifest.get("BASELINE_CONTRACT_SHA256", ""):
@@ -420,7 +441,7 @@ def build_gate_state(settings: dict[str, str]) -> GateState:
         bench_threshold=threshold,
         bench_higher_is_better=higher_is_better,
         perf_critical=perf_critical,
-        base_tag=settings["BASE_TAG"],
+        base_tag=settings["BASE_TAG"] or manifest.get("BASELINE_SHA", ""),
         allow_test_edit=settings["ALLOW_TEST_EDIT"] == "1",
         allow_unverified=settings["ALLOW_UNVERIFIED"] == "1",
         python_bin=resolve_python_bin(settings["PYTHON_BIN"]),
@@ -530,8 +551,7 @@ def run_gate_three(state: GateState) -> None:
         return
     command = adapt_command_for_platform(state.test_command)
     result = run_shell(command)
-    current_signatures = normalized_failure_signatures(result.stdout or "")
-    current_signatures.update(normalized_failure_signatures(result.stderr or ""))
+    current_signatures = extract_failure_signatures(result, state.failure_signature_command)
     if result.returncode != 0 and not current_signatures:
         current_signatures.add(f"SIGNATURE:UNCLASSIFIED_TEST_FAILURE_{result.returncode}")
     new_failures = current_signatures - state.baseline_signatures
