@@ -73,11 +73,14 @@ def _settings(repository: Path) -> dict[str, str]:
     return watchdog_gate.load_workflow_config(repository / ".agents" / "workflow.config")
 
 
-def test_capture_then_gate_zero_reads_windows_baseline(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+def test_capture_then_watchdog_runs_all_gates(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
     repository = _init_repository(tmp_path)
-    _set_windows_settings(monkeypatch)
+    (repository / "repro.py").write_text("print('reproduction ok')\n", encoding="utf-8")
+    _git(repository, "add", "repro.py")
+    _git(repository, "commit", "-qm", "add explicit reproduction")
+    _set_windows_settings(monkeypatch, BASE_TAG="", ALLOW_UNVERIFIED="0")
 
     baseline = capture_baseline.capture_baseline("HEAD", root=repository)
 
@@ -100,6 +103,11 @@ def test_capture_then_gate_zero_reads_windows_baseline(
     state = watchdog_gate.build_gate_state(_settings(repository))
     assert state.baseline_manifest["BASELINE_PLATFORM"] == "Windows"
     assert state.baseline_manifest["BASELINE_SHA"] == manifest["BASELINE_SHA"]
+    assert watchdog_gate.main(["repro.py"]) == 0
+    output = capsys.readouterr().out
+    for gate in ("Gate 0", "Gate 1", "Gate 2", "Gate 3", "Gate 4a", "Gate 4b", "Gate 4c", "Gate 5"):
+        assert f"[{gate} PASS]" in output
+    assert "WATCHDOG PASS" in output
 
 
 def test_failed_capture_preserves_previous_baseline(

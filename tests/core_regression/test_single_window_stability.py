@@ -294,7 +294,13 @@ class SingleWindowStabilityTests(unittest.TestCase):
         rl_engine.close()
 
         # 4) close() sends session.finish, drains <= 250ms on session.finished, and blocks late audio
-        drain_socket = _MockSocket()
+        class AcknowledgingSocket(_MockSocket):
+            def send(self, message: str) -> None:
+                super().send(message)
+                if self.sent[-1]["type"] == "session.finish":
+                    self.push({"type": "session.finished"})
+
+        drain_socket = AcknowledgingSocket()
         drain_engine = QwenRealtimeAdapter(
             api_key=VALID_KEY,
             target_lang="zh",
@@ -305,14 +311,11 @@ class SingleWindowStabilityTests(unittest.TestCase):
         self.assertTrue(drain_engine.connect())
         drain_socket.push({"type": "session.updated"})
         _wait_until(lambda: drain_engine.current_state == EngineState.READY)
-        threading.Timer(
-            0.03,
-            lambda: drain_socket.push({"type": "session.finished"}),
-        ).start()
         close_started = time.perf_counter()
         drain_engine.close()
         close_elapsed_ms = (time.perf_counter() - close_started) * 1_000
         self.assertLessEqual(close_elapsed_ms, 250.0)
+        self.assertTrue(drain_engine._finish_drained.is_set())
         self.assertEqual(drain_socket.sent[-1]["type"], "session.finish")
         self.assertFalse(drain_engine.send_audio_chunk(b"\x00" * 1_600))
 
