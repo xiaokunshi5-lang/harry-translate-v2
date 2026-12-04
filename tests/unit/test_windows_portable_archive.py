@@ -4,6 +4,7 @@ import os
 from pathlib import Path
 import shutil
 import subprocess
+import unittest
 from zipfile import ZipFile
 
 import pytest
@@ -11,8 +12,6 @@ import pytest
 
 @pytest.fixture
 def portable_package(tmp_path):
-    if os.name != "nt":
-        pytest.skip("Windows PowerShell packaging")
     root = Path(__file__).resolve().parents[2]
     script = tmp_path / "scripts" / "windows" / "package-windows-portable.ps1"
     script.parent.mkdir(parents=True)
@@ -38,6 +37,7 @@ def portable_package(tmp_path):
     return script, command, env, artifact
 
 
+@unittest.skipUnless(os.name == "nt", "Windows PowerShell packaging")
 def test_portable_zip_matches_the_build_inputs(portable_package):
     script, command, env, artifact = portable_package
     result = subprocess.run(
@@ -53,6 +53,7 @@ def test_portable_zip_matches_the_build_inputs(portable_package):
         }
 
 
+@unittest.skipUnless(os.name == "nt", "Windows PowerShell packaging")
 def test_portable_zip_rejects_a_corrupted_entry_without_replacing_previous_zip(portable_package):
     script, command, env, artifact = portable_package
     artifact.parent.mkdir()
