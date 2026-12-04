@@ -15,6 +15,8 @@ use std::sync::Arc;
 use std::thread;
 use std::time::{Duration, Instant};
 use tauri::Emitter;
+#[cfg(windows)]
+use {std::os::windows::process::CommandExt, tauri::Manager};
 
 const HEALTH_TIMEOUT: Duration = Duration::from_secs(10);
 const FAST_HEALTH_INTERVAL: Duration = Duration::from_millis(25);
@@ -147,15 +149,22 @@ pub fn resolve_launch_spec(
     ];
 
     if !is_dev {
+        #[cfg(windows)]
+        let (packaged_name, target_name) = (
+            "harry-sidecar.exe",
+            "harry-sidecar-x86_64-pc-windows-msvc.exe",
+        );
+        #[cfg(not(windows))]
+        let (packaged_name, target_name) = ("harry-sidecar", "harry-sidecar-aarch64-apple-darwin");
         let mut packaged_candidates: Vec<PathBuf> = Vec::new();
         if let Some(dir) = resource_dir {
-            packaged_candidates.push(dir.join("binaries").join("harry-sidecar"));
-            packaged_candidates.push(dir.join("harry-sidecar"));
+            packaged_candidates.push(dir.join("binaries").join(packaged_name));
+            packaged_candidates.push(dir.join(packaged_name));
         }
         if let Ok(exe) = std::env::current_exe() {
             if let Some(exe_dir) = exe.parent() {
-                packaged_candidates.push(exe_dir.join("harry-sidecar"));
-                packaged_candidates.push(exe_dir.join("harry-sidecar-aarch64-apple-darwin"));
+                packaged_candidates.push(exe_dir.join(packaged_name));
+                packaged_candidates.push(exe_dir.join(target_name));
             }
         }
         for candidate in packaged_candidates {
@@ -167,16 +176,28 @@ pub fn resolve_launch_spec(
                 });
             }
         }
+        #[cfg(windows)]
+        return Err(SidecarError::BinaryNotFound(project_root.to_path_buf()));
     }
 
+    #[cfg(windows)]
+    let (python_subdirectory, python_program, fallback) = ("Scripts", "python.exe", "python.exe");
+    #[cfg(not(windows))]
+    let (python_subdirectory, python_program, fallback) = ("bin", "python", "python3");
     let python_candidates = [
-        project_root.join(".venv-v2").join("bin").join("python"),
-        project_root.join(".venv").join("bin").join("python"),
-        PathBuf::from("python3"),
+        project_root
+            .join(".venv-v2")
+            .join(python_subdirectory)
+            .join(python_program),
+        project_root
+            .join(".venv")
+            .join(python_subdirectory)
+            .join(python_program),
+        PathBuf::from(fallback),
     ];
     let program = python_candidates
         .into_iter()
-        .find(|path| path.as_os_str() == "python3" || path.is_file())
+        .find(|path| path.as_os_str() == fallback || path.is_file())
         .ok_or_else(|| SidecarError::BinaryNotFound(project_root.to_path_buf()))?;
 
     let mut args = vec!["-m".to_string(), "app.main".to_string()];
@@ -265,7 +286,24 @@ fn pid_is_alive(pid: u32) -> bool {
         }
         return std::io::Error::last_os_error().raw_os_error() == Some(libc::EPERM);
     }
-    #[cfg(not(unix))]
+    #[cfg(windows)]
+    {
+        use windows_sys::Win32::Foundation::{CloseHandle, WAIT_TIMEOUT};
+        use windows_sys::Win32::System::Threading::{OpenProcess, WaitForSingleObject};
+        const SYNCHRONIZE: u32 = 0x0010_0000;
+        // A waitable handle observes the process without changing its state.
+        unsafe {
+            let handle = OpenProcess(SYNCHRONIZE, 0, pid);
+            if handle.is_null() {
+                return std::io::Error::last_os_error().kind()
+                    == std::io::ErrorKind::PermissionDenied;
+            }
+            let running = WaitForSingleObject(handle, 0) == WAIT_TIMEOUT;
+            CloseHandle(handle);
+            running
+        }
+    }
+    #[cfg(not(any(unix, windows)))]
     {
         true
     }
@@ -411,9 +449,17 @@ impl PythonSidecarManager {
 
         let port = reserve_free_port()?;
         let runtime_port_file = self.project_root.join(".agents").join("runtime_port");
+        #[cfg(windows)]
+        let app_resource_dir = app_handle
+            .as_ref()
+            .and_then(|app| app.path().resource_dir().ok());
+        #[cfg(windows)]
+        let resource_dir = self.resource_dir.as_deref().or(app_resource_dir.as_deref());
+        #[cfg(not(windows))]
+        let resource_dir = self.resource_dir.as_deref();
         let spec = resolve_launch_spec(
             &self.project_root,
-            self.resource_dir.as_deref(),
+            resource_dir,
             port,
             &runtime_port_file,
             cfg!(debug_assertions),
@@ -429,6 +475,8 @@ impl PythonSidecarManager {
             .stdout(Stdio::piped())
             .stderr(Stdio::inherit());
 
+        #[cfg(windows)]
+        command.creation_flags(windows_sys::Win32::System::Threading::CREATE_NO_WINDOW);
         let mut child = command
             .spawn()
             .map_err(|error| SidecarError::SpawnFailed(error.to_string()))?;
@@ -767,11 +815,12 @@ mod tests {
         let temp =
             std::env::temp_dir().join(format!("harry-sidecar-spec-test-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&temp);
-        let venv_python = temp.join(".venv-v2").join("bin").join("python");
-        let resource_bin = temp
-            .join("resources")
-            .join("binaries")
-            .join("harry-sidecar");
+        #[cfg(windows)]
+        let (python_relative, packaged_name) = ("Scripts/python.exe", "harry-sidecar.exe");
+        #[cfg(not(windows))]
+        let (python_relative, packaged_name) = ("bin/python", "harry-sidecar");
+        let venv_python = temp.join(".venv-v2").join(python_relative);
+        let resource_bin = temp.join("resources").join("binaries").join(packaged_name);
         std::fs::create_dir_all(venv_python.parent().unwrap()).unwrap();
         std::fs::create_dir_all(resource_bin.parent().unwrap()).unwrap();
         std::fs::write(&venv_python, "#!/bin/sh\n").unwrap();

@@ -36,14 +36,38 @@ fn resolve_project_root() -> PathBuf {
             return root.to_path_buf();
         }
     }
-    let home = std::env::var_os("HOME")
+    #[cfg(windows)]
+    return windows_project_root();
+    #[cfg(not(windows))]
+    {
+        let home = std::env::var_os("HOME")
+            .map(PathBuf::from)
+            .unwrap_or_else(|| PathBuf::from("."));
+        let app_data = home
+            .join("Library")
+            .join("Application Support")
+            .join("HARRY Translate");
+        let _ = std::fs::create_dir_all(&app_data);
+        app_data
+    }
+}
+
+#[cfg(windows)]
+fn windows_project_root() -> PathBuf {
+    let local_data = std::env::var_os("LOCALAPPDATA")
         .map(PathBuf::from)
-        .unwrap_or_else(|| PathBuf::from("."));
-    let app_data = home
-        .join("Library")
-        .join("Application Support")
-        .join("HARRY Translate");
-    let _ = std::fs::create_dir_all(&app_data);
+        .filter(|path| path.is_absolute())
+        .or_else(|| {
+            std::env::var_os("USERPROFILE")
+                .map(PathBuf::from)
+                .filter(|path| path.is_absolute())
+                .map(|path| path.join("AppData").join("Local"))
+        })
+        .unwrap_or_else(std::env::temp_dir);
+    let app_data = local_data.join("HARRY Translate");
+    if let Err(error) = std::fs::create_dir_all(&app_data) {
+        tracing::error!("could not initialize Windows application data: {error}");
+    }
     app_data
 }
 
