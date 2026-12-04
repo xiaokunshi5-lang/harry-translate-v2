@@ -3,10 +3,10 @@
 > **状态**：自动门禁通过，Windows 10/11 x64 真机待验证，用户尚未接受
 > **日期**：2026-12-04
 > **分支**：`windows/stage-1-r01-r02`
-> **source_commit**：`daddb02f642a3d08c55bd684b5b2ed4badca040f`
-> **artifact_commit**：`daddb02f642a3d08c55bd684b5b2ed4badca040f`
+> **source_commit**：`05c1617811b1602f9a3ddfa115226b0ac0dcdca2`
+> **artifact_commit**：`05c1617811b1602f9a3ddfa115226b0ac0dcdca2`
 > **docs_commit**：本报告所在提交；完整 SHA 由草稿 PR 阶段卡记录
-> **generation**：3
+> **generation**：4
 
 本报告记录 Windows R01-R02 的候选状态。候选上传不等于阶段通过、Windows
 真机通过、合并到 `main` 或用户 Release；本轮没有创建阶段标签。
@@ -19,11 +19,12 @@
 | R 轮次范围 | `R01-R02` |
 | PR 状态 | 草稿候选；不自动合并 |
 | CI 范围 | macOS 回归 + `windows-2022` Stage 1 契约检查 |
-| 验证包 | `windows-stage-1-r01-r02-validation-generation-3.zip` |
+| 验证包 | `windows-stage-1-r01-r02-validation-generation-4.zip` |
 | 验证包大小 | `29,700` 字节 |
-| `artifact_sha256` | `1220e2a11185821071a6d9f536c2cb79bd58a86888a5e7711113c1ce58ad65ce` |
+| `artifact_sha256` | `7d9b8a38b00d3eb96b3a420da796ca701bfca5c319728f560b4190fb73ab7243` |
 | 已作废 generation 1 | `f8c654bcbc72fee2bcfecdc7c34628a633eab79c2148009ea5e43966f07986e1` |
 | 已作废 generation 2 | `36cbad3be81b0c9ace647c86db53b067557f8f369c19706e2dd5d18bfa98e536` |
+| 已作废 generation 3 | `1220e2a11185821071a6d9f536c2cb79bd58a86888a5e7711113c1ce58ad65ce` |
 | `report_sha256` | Windows verifier 生成 `validation-report.zip` 后填写 |
 | 阶段标签 | 无 |
 | Release | 无 |
@@ -34,8 +35,8 @@
 ```bash
 .venv-v2/bin/python scripts/release/build_windows_stage_validation.py \
   --stage 1 \
-  --source-commit daddb02f642a3d08c55bd684b5b2ed4badca040f \
-  --output release/windows-stage-1-r01-r02-validation-generation-3.zip
+  --source-commit 05c1617811b1602f9a3ddfa115226b0ac0dcdca2 \
+  --output release/windows-stage-1-r01-r02-validation-generation-4.zip
 ```
 
 验证包内含 `BUILD-METADATA.json`、`SHA256SUMS.txt`、
@@ -104,8 +105,8 @@ Python 看门狗和项目契约。Windows verifier 只运行临时 Git 夹具，
 - Windows 客户端、WASAPI、Win32/WebView2、NSIS 和便携包不属于阶段一
   交付，当前均未实现或未验证。
 - 本阶段没有阶段标签、正式评审、Release 或 `main` 合并。
-- generation 1 和 generation 2 验证包已因源码提交变化而作废，不得与
-  generation 3 的证据或报告混用。
+- generation 1、generation 2 和 generation 3 验证包已因源码提交变化而
+  作废，不得与 generation 4 的证据或报告混用。
 
 ## 已拒绝建议及理由
 
