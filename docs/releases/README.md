@@ -1,15 +1,33 @@
-# Windows 分轮发布记录
+# Release Records
 
-本目录保存 Windows W1–W6 的四栏交付报告，并作为 GitHub Release 的发布说明来源。
+## Current State
 
-| 轮次 | 报告 | 标签 | 状态 |
-| :---: | :--- | :--- | :--- |
-| W1 | [windows/W1.md](./windows/W1.md) | `win-w1-ok` | 待 Windows 真机验收 |
-| W2 | [windows/W2.md](./windows/W2.md) | `win-w2-ok` | 待 Windows 真机验收 |
-| W3 | [windows/W3.md](./windows/W3.md) | `win-w3-ok` | 待 Windows 真机验收 |
-| W4 | [windows/W4.md](./windows/W4.md) | `win-w4-ok` | 待 Windows 真机验收 |
-| W5 | [windows/W5.md](./windows/W5.md) | `win-w5-ok` | 待 Windows 真机验收 |
-| W6 | [windows/W6.md](./windows/W6.md) | `win-w6-ok` | 待 Windows 真机验收 |
-| 最终 | [DUAL_PLATFORM_v2.0.md](./DUAL_PLATFORM_v2.0.md) | `v2.0-dual-platform-ready` | 待 W1–W6 完成 |
+- Accepted macOS release: `v2.0-r18.1-ready`, application version `0.2.1`.
+- Windows: implementation and acceptance are governed only by R01-R17 in seven
+  stages. No Windows release is declared by this repository index.
+- Final dual-platform release: not created; it is gated on all seven stages,
+  Windows 10/11 x64 device verification and explicit user acceptance.
 
-每轮报告在 Windows 主机验收后填写，并在创建标签前提交。发布工作流会把对应报告作为 Release 说明。
+## Stage Reports
+
+| Stage | Rounds | Report | State |
+| --- | --- | --- | --- |
+| 1 | R01-R02 | Separate candidate branch; report is not in this `main` snapshot | Candidate state must be verified from its current branch report before integration |
+| 2 | R03-R05 | Created at stage closeout | Not started |
+| 3 | R06-R07 | Created at stage closeout | Not started |
+| 4 | R08-R09 | Created at stage closeout | Not started |
+| 5 | R10-R12 | Created at stage closeout | Not started |
+| 6 | R13-R15 | Created at stage closeout | Not started |
+| 7 | R16-R17 | Created at stage closeout | Not started |
+
+Stage reports must distinguish implemented, automatically verified,
+physical-device verified, user accepted and deferred states. A candidate branch,
+CI result or validation package is not a release or acceptance.
+
+## Historical Archive
+
+`archive/windows-w1-w6/` contains retired W1-W6 planning drafts and an old
+dual-platform release template. They are retained for provenance only. Do not
+use their scope, order, branch names, tags or validation claims as current
+instructions. The final release notes must be authored from current evidence
+after stage 7; the archived template is not a source.

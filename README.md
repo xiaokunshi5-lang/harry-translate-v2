@@ -1,4 +1,4 @@
-# HARRY Translate V2 Mac
+# HARRY Translate V2
 
 HARRY Translate 是在 Apple Silicon Mac 上运行的实时同传应用。它把会议或
 视频中的语音转成双语字幕，并提供热词、静默纠错和可选的重点总结。
@@ -351,18 +351,16 @@ d63fa4db8e43ab65780f92262c1a54732d3837ba9ddea6871a0febea4fe4000a
 
 漏洞报告和敏感信息处理方式见 [SECURITY.md](./SECURITY.md)。
 
-## 仓库关系
+## 仓库与平台状态
 
-- 私人开发备份：
-  [xiaokunshi5-lang/harry-translate-v2](https://github.com/xiaokunshi5-lang/harry-translate-v2)
-  仅仓库所有者可访问，用于保留开发过程和私人备份。
-- 公开正式版：
-  [xiaokunshi5-lang/harry-translate-v2-mac](https://github.com/xiaokunshi5-lang/harry-translate-v2-mac)
-  只包含干净、可复现的最终源码和正式文档，不作为私人过程材料的镜像。
+本仓库是 HARRY Translate V2 的唯一源码、测试、文档、CI 和发布仓库。
+macOS Apple Silicon 正式版为 `v2.0-r18.1-ready`（内部版本 `0.2.1`）。
+Windows 与 macOS 共用本仓库；Windows 开发按 R01-R17 七阶段推进，阶段候选、
+Runner 结果或静态检查均不等于 Windows 真机验收或正式交付。当前可下载版本、
+支持平台和未开放能力以本 README 的状态及对应 Release 报告为准。
 
-公开仓库使用独立、干净的历史，避免旧实例专用配置或本地过程记录进入
-公开提交。两边的正式源码保持一致，发布改动先进入私人备份，再同步到
-公开仓库。
+不要把本仓库描述为私人镜像或与另一仓库同步的开发备份。历史资料仅保留在
+明确标注的归档中，不作为当前计划或发布输入。
 
 ## 文档索引
 
@@ -377,8 +375,8 @@ d63fa4db8e43ab65780f92262c1a54732d3837ba9ddea6871a0febea4fe4000a
   证据、AC 追溯和边界。
 - [docs/RELEASE_REPORT_R18.md](./docs/RELEASE_REPORT_R18.md)：R18 人工验收、
   自动门禁和最新发布资产。
-- [docs/MAC_EXECUTION_PLAN.md](./docs/MAC_EXECUTION_PLAN.md)：Mac-only
-  实施边界和轮次总览。
+- [docs/MULTIPLATFORM_RELEASE.md](./docs/MULTIPLATFORM_RELEASE.md)：唯一的
+  R01-R17 七阶段执行与多平台发布边界。
 - [docs/workflows/README.md](./docs/workflows/README.md)：开发与修复工作流。
 - [THIRD_PARTY_NOTICES.md](./THIRD_PARTY_NOTICES.md)：第三方来源与许可。
 - [CONTRIBUTING.md](./CONTRIBUTING.md)：本地开发、测试和提交要求。
