@@ -64,7 +64,8 @@ fn windows_project_root() -> PathBuf {
                 .map(|path| path.join("AppData").join("Local"))
         })
         .unwrap_or_else(std::env::temp_dir);
-    let app_data = local_data.join("HARRY Translate");
+    // NSIS uses "HARRY Translate" for its default install directory.
+    let app_data = local_data.join("HARRY Translate Data");
     if let Err(error) = std::fs::create_dir_all(&app_data) {
         tracing::error!("could not initialize Windows application data: {error}");
     }
