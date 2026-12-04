@@ -13,15 +13,18 @@ ROOT = Path(__file__).resolve().parents[2]
 
 
 class SmokeBootstrapTests(unittest.TestCase):
-    def test_python_and_platform_match_mac_project_contract(self) -> None:
-        self.assertGreaterEqual(sys.version_info, (3, 9))
-        self.assertEqual(platform.system(), "Darwin")
-        self.assertEqual(platform.machine(), "arm64")
+    def test_python_and_platform_are_supported_by_the_dual_platform_contract(self) -> None:
+        self.assertGreaterEqual(sys.version_info, (3, 12))
+        self.assertIn(platform.system(), {"Darwin", "Windows"})
 
     def test_project_declares_python_312_environment(self) -> None:
         pyproject = (ROOT / "pyproject.toml").read_text(encoding="utf-8")
         self.assertIn('requires-python = ">=3.12,<3.13"', pyproject)
-        self.assertTrue((ROOT / ".venv-v2" / "bin" / "python").is_file())
+        if platform.system() == "Windows":
+            python_path = ROOT / ".venv-v2" / "Scripts" / "python.exe"
+        else:
+            python_path = ROOT / ".venv-v2" / "bin" / "python"
+        self.assertTrue(python_path.is_file())
 
     def test_required_phase_zero_structure_exists(self) -> None:
         required = [

@@ -1,0 +1,56 @@
+[
+  {
+    "id": "S1-WIN-01",
+    "title": "Windows x64 and metadata",
+    "automated": true,
+    "expected": "Windows AMD64 host and stage metadata are readable"
+  },
+  {
+    "id": "S1-WIN-02",
+    "title": "Artifact integrity",
+    "automated": true,
+    "expected": "Every SHA256SUMS entry matches"
+  },
+  {
+    "id": "S1-WIN-03",
+    "title": "Windows line endings",
+    "automated": true,
+    "expected": "CMD and PS1 use CRLF without BOM"
+  },
+  {
+    "id": "S1-WIN-04",
+    "title": "Retired process command",
+    "automated": true,
+    "expected": "Rollback scripts contain no retired process command"
+  },
+  {
+    "id": "S1-WIN-05",
+    "title": "CMD requires explicit target",
+    "automated": true,
+    "expected": "No-argument invocation exits 1; tags are readable"
+  },
+  {
+    "id": "S1-WIN-06",
+    "title": "CMD list",
+    "automated": true,
+    "expected": "Tags and rescue branches are readable"
+  },
+  {
+    "id": "S1-WIN-07",
+    "title": "PowerShell dry-run",
+    "automated": true,
+    "expected": "HEAD, worktree and rescue branches remain unchanged"
+  },
+  {
+    "id": "S1-WIN-08",
+    "title": "Lossless rollback",
+    "automated": true,
+    "expected": "Target restored; tracked and untracked protected changes preserved; rescue branches created"
+  },
+  {
+    "id": "S1-WIN-09",
+    "title": "Cross-platform watchdog",
+    "automated": true,
+    "expected": "Watchdog self-test passes with Python 3.12"
+  }
+]

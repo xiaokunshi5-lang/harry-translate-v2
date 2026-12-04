@@ -12,7 +12,7 @@
 
 | Stage | Rounds | Report | State |
 | --- | --- | --- | --- |
-| 1 | R01-R02 | Separate candidate branch; report is not in this `main` snapshot | Candidate state must be verified from its current branch report before integration |
+| 1 | R01-R02 | [Stage 1 candidate](windows/STAGE-1-R01-R02.md) | Candidate verification and acceptance in progress |
 | 2 | R03-R05 | Created at stage closeout | Not started |
 | 3 | R06-R07 | Created at stage closeout | Not started |
 | 4 | R08-R09 | Created at stage closeout | Not started |

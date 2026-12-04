@@ -1,0 +1,89 @@
+# Windows 后端现状与修复基线
+
+- 日期：2026-12-05
+- 范围：Python Sidecar、平台文件 I/O、音频、Tauri 宿主与 Windows 验证
+- 结论：Python Sidecar 的部分跨平台阻断已修复；Windows 桌面客户端仍未实现，不能作为可交付 Windows 版本使用。
+
+## 已修复
+
+| 问题 | 修复 | 验证 |
+| --- | --- | --- |
+| `app/main.py` 与 `app/transcript_exporter.py` 顶层依赖 `fcntl`，Windows 导入 Sidecar 失败 | 新增 `app/platform_lock.py`：Windows 用 `msvcrt` 锁定专用锁文件首字节，POSIX 保留 `fcntl.flock`；运行态锁和会话保存共用实现 | Windows Python 3.12：导出/Sidecar/锁测试 13 项通过；完整 R17 soak 7 项通过；Sidecar lifecycle PASS |
+| R17 soak 固定调用 `.venv-v2/bin/python`，且在 Windows 调用 macOS 包检查 | 改用 `sys.executable`；将 macOS bundle 检查限定为 macOS gate，Windows 不冒充该检查 | Windows R17 soak 7/7 PASS |
+| 两个词库回归夹具要求 Windows 默认不可用的目录 symlink 权限 | 用临时目录复制词库 fixture | 相关原子持久化及优先级测试通过 |
+
+## 阻断 Windows 桌面交付
+
+| 严重度 | 现状 | 结果 |
+| --- | --- | --- |
+| S0 | `src-tauri/src/lib.rs` 组合根无条件装配 macOS 菜单、NSPanel、Space 观察器和 native window 控制；错误信息也按 Mac 标识 | 没有独立的 Windows 原生窗口/托盘/焦点/退出实现，现状不能证明可构建或运行 Windows 桌面宿主 |
+| S0 | `src-tauri/tauri.conf.json` 使用 POSIX shell 构建命令、macOS bundle target、macOS identifier 和 `macOSPrivateApi` | 缺少完整、可执行的 Windows Tauri 配置与打包入口 |
+| S0 | Sidecar 默认目录在 Rust 中固定为 `HOME/Library/Application Support`；项目和二进制名称仍带 `mac` | Windows 安装态持久化目录、安装后资源定位和原生程序发现未闭环 |
+| S1 | 音频目前通过通用 `sounddevice` 输入流；loopback 主要按设备名猜测，错误提示硬编码 macOS 隐私设置/BlackHole | 未实现或验证 Windows WASAPI loopback 捕获、设备热插拔和真实回环状态；不能宣称系统音频可用 |
+| S1 | 配置/导出文件通过 `chmod(0600)` 表达 Unix 权限 | Windows ACL 保密性没有被这些调用证明；密钥文件 ACL 需要单独实现和测试 |
+| S1 | `tests/` 全量 Windows 执行结果为 257 passed、41 failed | 测试集混有 macOS-only shell/native/权限/窗口断言、Unix 路径和 Windows 管道读取不兼容；尚无干净的 Windows CI gate |
+
+## 本轮验证
+
+- Windows Python：`tests/unit/test_platform_lock.py`、`tests/unit/test_exporter.py`、`tests/unit/test_smoke_bootstrap.py`、`tests/core_regression/test_glossary_atomic_persist.py`、`tests/core_regression/test_glossary_priority.py`：19 passed。
+- `tests/bench/test_soak_benchmark.py`：7 passed。Windows `process_time_ns()` 下逐条采样会量化成 0.15625ms 台阶，导致比值偶发 `1.25x`/`1.333x`；已改为对首尾各 100 条整体计时后除以 100，保留 `1.2x` 门槛。同一机器实测 `0.625/0.625ms`，比值 `1.000x`。
+- `scripts/smoke_e2e.py --mock`：PASS。
+- Sidecar 启动/健康/保存/关闭生命周期：PASS。
+- `scripts/watchdog_gate.py --self-test`：PASS。
+- Ruff（本轮修改文件）：PASS。
+- 全量 Python 测试：257 passed、41 failed。全量结果不是 Windows 发布门禁；失败详情必须逐项分类，不能笼统忽略，也不能归咎于本轮跨平台锁改动。
+- 未执行 Tauri Windows 编译、WebView2/Win32 验收、WASAPI 真设备验收、NSIS/便携包或 Windows 10/11 安装卸载验收。
+
+## 推荐实施顺序
+
+1. 拆分 Tauri 组合根与平台能力：共享命令/状态接口，macOS 和 Windows 分别实现原生窗口、托盘、退出与应用数据路径；给 Windows 增加明确 config、依赖和构建目标。先让空音频的 Windows 桌面垂直切片能干净构建、启动、退出。
+2. 建立平台 I/O 层：Windows 用户数据目录、ACL、原子写、进程/锁语义；删除业务模块对 OS API 的直接假设。
+3. 实现并验收 WASAPI 麦克风及系统回环捕获、设备丢失恢复和状态上报。没有真实设备证据前保持能力为未验证。
+4. 把测试拆为共享、macOS-only、Windows-only 三组；修复 Windows 子进程输出读取和权限断言，隔离 Unix venv、shell 与 GUI 夹具。
+5. 加入 Windows x64 sidecar、Tauri、NSIS 与 portable 构建，再执行 Windows 10/11 真机安装、升级、卸载和长会话验收。
+
+前端当前正在重构，本轮没有改动前端业务、样式或交互。
+
+## 修复后复审（2026-12-05）
+
+本轮按 R01–R17 的阶段顺序完成阶段一可验证的修复和诊断。验证环境为
+Windows 11 x64（26200）、Python 3.12.10、Windows PowerShell 5.1。
+上一节保留首次审计的观察值。本轮全量在独立检出中安装锁定依赖并构建
+前端后执行，运行条件与首次审计有差异。
+
+### 已修复并复验
+
+| 范围 | 缺陷与验证 |
+| --- | --- |
+| Sidecar 进程所有权 | `app/main.py::_pid_is_alive` 过去在 Windows 上调用 `os.kill(pid, 0)`。一次性子进程实测当场退出，退出 PID 也被报为存活。Windows 分支使用 `OpenProcess(SYNCHRONIZE)` 和零等待查询状态，并释放句柄。复验时存活子进程保持运行、退出后被识别，运行态文件拒绝覆盖活的所有者。回滚副本恢复了原始哈希，并复现旧行为。 |
+| 跨进程文件锁 | `app/platform_lock.py` 在 Windows 上直接锁定专用空文件首字节，同步前无需写入占位字节。含空格路径上的独立子进程实测锁持有时拒绝、解锁后立即取得。导出 JSON 和运行态锁共用该实现。 |
+| R01 回滚边界 | `scripts/rollback.ps1` 以仓库路径为边界识别原生进程和 Python Sidecar。两条同名测试进程分别位于项目和相邻目录。实测停止前者、保留后者，回滚退出码为 `0`。 |
+| Windows 验证器 | `validate-stage.cmd` 显式给 Windows PowerShell 5.1 传入本机模块目录，解决从 PowerShell 7 继承模块路径后 `Get-FileHash` 不可用的问题。从 PowerShell 7 启动修正版 CMD 实测 9/9 个 CASE 通过，生成报告 ZIP 和 SHA-256。 |
+| 跨平台测试与 CI | Sidecar、HUD、设置页及总结页测试使用适用于 Windows 管道的有限等待；使用 stdin EOF 触发正常关闭。浏览器测试在 Windows 上可选已安装的 Chromium、Chrome 或 Edge。阶段一用 Git for Windows 的 Bash 检查每个脚本，PowerShell 解析测试兼容含空格路径。Windows CI 增加 Sidecar 回归并检查阶段门禁子命令的退出码。 |
+
+### 本机证据
+
+- Stage 1 Windows 契约为 **40 passed、220 subtests passed**。针对 Sidecar、锁、导出、启动握手、HUD 和脚本的组合为 **25 passed、44 subtests passed**。
+- Windows 浏览器冒烟为 **3 passed**，覆盖 HUD 持久化、设置页和总结页。Mock smoke、Ruff、watchdog 自检和验证包构建器静态检查均通过。
+- 上一次本机 Windows verifier 在当时的源码候选上通过 9/9。同步主分支后的候选按阶段报告重新生成对应证据。
+- Python 全量为 **280 passed、20 failed、532 subtests passed**。以下清单按失败来源统计，合计 20 项。
+
+| 失败项 | 数量 | 复审结论 |
+| --- | ---: | --- |
+| 文件权限断言 | 3 | Windows 实测模式值与 POSIX `0600` 不同。配置和导出 ACL 仍需 Windows 专项实现及访问权限测试。 |
+| macOS 启动、打包／签名及 macOS 浏览器路径夹具 | 11 | 失败涉及 macOS 启动、目录软链接、POSIX 脚本直启、DMG 或 Mac 浏览器路径。须在对应阶段拆分平台门禁。 |
+| POSIX 回滚入口 | 4 | Windows `CreateProcess` 直启 `.sh` 失败，Windows 自己的 PowerShell／CMD 回滚已通过验证器。 |
+| V1 兼容夹具 | 1 | 硬编码 `.venv/bin/python`，需在 legacy 门禁中按运行环境配置。 |
+| 桌面宿主 Rust 检查 | 1 | x64 MSVC `cargo check` 实际失败，见下方实测编译错误。 |
+
+### 仍阻断 Windows 桌面交付
+
+1. **S0，原生宿主。** x64 MSVC 首先报 `icons/icon.ico` 缺失。在隔离目录中加入仅供诊断的临时 ICO 后，编译进一步在 `src-tauri/src/lib.rs` 的 `tauri_plugin_single_instance` 和 `tauri_nspanel` 插件注册处报 `E0433`。原项目需要明确的 Windows 组合根、资源配置和 WebView2、Win32 焦点、托盘及受控退出验证。
+2. **S0，安装态入口。** `resolve_project_root` 仍使用 macOS 应用目录；Windows 用户目录、Sidecar 二进制定位、安装升级、卸载和签名需对等实现。当前 Windows 包工作流引用了未入库的 NSIS 与便携打包脚本。
+3. **S1，音频和私有数据。** 设备探测仍依赖通用输入与名称回环识别，错误提示包含 BlackHole。WASAPI 系统回环、热插拔、真实状态及 Windows ACL 等待对应轮次的实现和真机证据。
+4. **阶段门禁。** 本机阶段一 PowerShell／CMD 证据已生成，远端 Runner、macOS 新候选回归、正式独立验收和用户签收待完成。ADR-027 要求阶段一最终合并后才开启下一阶段。
+
+DeepSeek 补充复核复现了验证器模块冲突。当前代理入口的 DeepSeek
+推理档位为 `high`，仓库要求的 `xhigh` 待正式验收使用。`hy4-free` 入口
+未找到。Agent2API 列出了 `glm-5.3-flash`，模型调用返回 HTTP 401，要求启用
+网关 Key。

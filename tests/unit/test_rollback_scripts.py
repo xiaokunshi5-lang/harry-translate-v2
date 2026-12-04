@@ -24,7 +24,16 @@ class RollbackScriptTests(unittest.TestCase):
             encoding="utf-8",
         )
         (self.repo / "tracked.txt").write_text("C1\n", encoding="utf-8")
-        self.git("add", ".gitignore", "tracked.txt")
+        tracked_protected = {
+            ".agents/tracked.txt": "agent-c1\n",
+            "scripts/tracked.txt": "script-c1\n",
+            "glossary_bank/tracked.json": "{\"version\": 1}\n",
+        }
+        for relative, content in tracked_protected.items():
+            path = self.repo / relative
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text(content, encoding="utf-8")
+        self.git("add", ".gitignore", "tracked.txt", *tracked_protected)
         self.git("commit", "-q", "-m", "C1")
         self.git("tag", "c1")
         (self.repo / "tracked.txt").write_text("C2\n", encoding="utf-8")
@@ -67,6 +76,9 @@ class RollbackScriptTests(unittest.TestCase):
             "logs/runtime.log": "log\n",
             "node_modules/keep.js": "node\n",
             "src-tauri/target/keep.bin": "target\n",
+            ".agents/tracked.txt": "agent-dirty\n",
+            "scripts/tracked.txt": "script-dirty\n",
+            "glossary_bank/tracked.json": "{\"version\": 2}\n",
         }
         for relative, content in protected.items():
             path = self.repo / relative
@@ -86,6 +98,9 @@ class RollbackScriptTests(unittest.TestCase):
             "logs/runtime.log": "log\n",
             "node_modules/keep.js": "node\n",
             "src-tauri/target/keep.bin": "target\n",
+            ".agents/tracked.txt": "agent-dirty\n",
+            "scripts/tracked.txt": "script-dirty\n",
+            "glossary_bank/tracked.json": "{\"version\": 2}\n",
         }
         for relative, content in expected.items():
             with self.subTest(path=relative):
