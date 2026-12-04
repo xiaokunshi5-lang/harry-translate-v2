@@ -5,6 +5,7 @@ import re
 import shutil
 import subprocess
 import sys
+import tempfile
 import unittest
 import importlib.util
 from pathlib import Path
@@ -124,6 +125,54 @@ class WindowsBootstrapAndScriptTests(unittest.TestCase):
         self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
         self.assertIn("Usage", result.stdout + result.stderr)
 
+    def test_windows_list_and_dry_run_do_not_mutate_repository(self) -> None:
+        if os.name != "nt":
+            self.assertTrue((SCRIPTS / "rollback.ps1").is_file())
+            return
+        with tempfile.TemporaryDirectory(prefix="rollback-win-dryrun-") as temporary:
+            repo = Path(temporary)
+            subprocess.run(["git", "init", "-q", "-b", "main"], cwd=repo, check=True)
+            subprocess.run(
+                ["git", "config", "user.name", "Rollback Test"],
+                cwd=repo,
+                check=True,
+            )
+            subprocess.run(
+                ["git", "config", "user.email", "rollback-test@local"],
+                cwd=repo,
+                check=True,
+            )
+            (repo / "tracked.txt").write_text("stable\n", encoding="utf-8")
+            subprocess.run(["git", "add", "tracked.txt"], cwd=repo, check=True)
+            subprocess.run(["git", "commit", "-q", "-m", "stable"], cwd=repo, check=True)
+
+            for arguments in (["--list"], ["HEAD", "--dry-run"]):
+                result = subprocess.run(
+                    ["cmd", "/c", str(SCRIPTS / "rollback.bat"), *arguments],
+                    cwd=repo,
+                    text=True,
+                    capture_output=True,
+                    check=False,
+                )
+                self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+                self.assertFalse((repo / ".tmp").exists())
+                status = subprocess.run(
+                    ["git", "status", "--porcelain"],
+                    cwd=repo,
+                    text=True,
+                    capture_output=True,
+                    check=True,
+                )
+                self.assertEqual(status.stdout.strip(), "")
+                branches = subprocess.run(
+                    ["git", "branch", "--list", "rescue/*"],
+                    cwd=repo,
+                    text=True,
+                    capture_output=True,
+                    check=True,
+                )
+                self.assertEqual(branches.stdout.strip(), "")
+
     def test_python_watchdog_uses_standard_library_and_exit_codes(self) -> None:
         text = WATCHDOG.read_text(encoding="utf-8")
         for token in ("101", "102", "103", "104", "105", "106", "107", "108"):
@@ -161,6 +210,8 @@ class WindowsBootstrapAndScriptTests(unittest.TestCase):
         )
         self.assertTrue(module.detect_cheat_hits("+@pytest.mark.skip"))
         self.assertFalse(module.detect_cheat_hits("+def test_real_behavior():"))
+        self.assertEqual(module.extract_bench_value("0.125\n"), 0.125)
+        self.assertIsNone(module.extract_bench_value("0.125\nextraneous trailing line\n"))
 
 
 if __name__ == "__main__":

@@ -277,10 +277,12 @@ def command_checksum_matches(baseline_dir: Path, label: str, command: str) -> bo
 
 
 def extract_bench_value(output: str) -> float | None:
-    for line in reversed(output.splitlines()):
-        value = line.strip()
-        if re.fullmatch(r"[-+]?\d+(?:\.\d+)?(?:[eE][-+]?\d+)?", value):
-            return float(value)
+    non_empty = [line.strip() for line in output.splitlines() if line.strip()]
+    if not non_empty:
+        return None
+    value = non_empty[-1]
+    if re.fullmatch(r"[-+]?\d+(?:\.\d+)?(?:[eE][-+]?\d+)?", value):
+        return float(value)
     return None
 
 

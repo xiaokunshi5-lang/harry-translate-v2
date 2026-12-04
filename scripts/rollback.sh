@@ -189,6 +189,13 @@ echo "📌 已将当前提交 (${HEAD_SHA}) 锁定至救援分支: ${RESCUE_HEAD
 # 3. 备份敏感环境配置文件至临时内存目录
 TMP_ENV_BACKUP=$(mktemp -d "${TMP_PARENT}/rollback-runtime.XXXXXX")
 trap 'rm -rf "$TMP_ENV_BACKUP"' EXIT
+PROTECTED_PATCH="${TMP_ENV_BACKUP}/protected-tracked.patch"
+git diff --binary --output="$PROTECTED_PATCH" HEAD -- \
+    .agents \
+    scripts \
+    glossary_bank \
+    config/user_settings.json \
+    config/glossary.json
 for runtime_file in \
     .env \
     .env.local \
@@ -252,6 +259,10 @@ git reset --hard "${TARGET_REF}"
 # 6. 按照白名单清理未跟踪杂质，并恢复敏感环境文件
 echo "🧹 执行白名单受控清理..."
 git clean "${CLEAN_ARGS[@]}" >/dev/null
+
+if [ -s "$PROTECTED_PATCH" ]; then
+    git apply --binary --whitespace=nowarn "$PROTECTED_PATCH"
+fi
 
 for runtime_file in \
     .env \

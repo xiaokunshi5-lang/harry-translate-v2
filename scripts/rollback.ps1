@@ -7,10 +7,7 @@ $InvocationArgs = @($args)
 $ActionOrTarget = if ($InvocationArgs.Count -ge 1) { [string]$InvocationArgs[0] } else { "" }
 $OptionFlag = if ($InvocationArgs.Count -ge 2) { [string]$InvocationArgs[1] } else { "" }
 
-$ScriptProjectRoot = (Resolve-Path (Join-Path $PSScriptRoot "..")).Path
-Set-Location -LiteralPath $ScriptProjectRoot
-
-$ProjectRoot = $ScriptProjectRoot
+$ProjectRoot = (Get-Location).Path
 $GitMode = $false
 if (Get-Command git -ErrorAction SilentlyContinue) {
     $GitRootOutput = @(& git rev-parse --show-toplevel 2>$null)
@@ -23,7 +20,6 @@ if (Get-Command git -ErrorAction SilentlyContinue) {
 
 $RunId = (Get-Date -Format "yyyyMMdd_HHmmss") + "_" + $PID
 $TmpParent = Join-Path $ProjectRoot ".tmp"
-New-Item -ItemType Directory -Path $TmpParent -Force | Out-Null
 
 $BaseBranchConfig = ""
 $WorkflowConfig = Join-Path $ProjectRoot ".agents/workflow.config"
@@ -299,7 +295,9 @@ if ($OptionFlag -ne "") {
 
 $WorkBranch = Resolve-WorkBranch
 $TemporaryBackup = Join-Path $TmpParent "rollback-runtime_$RunId"
+New-Item -ItemType Directory -Path $TmpParent -Force | Out-Null
 New-Item -ItemType Directory -Path $TemporaryBackup -Force | Out-Null
+$ProtectedPatch = Join-Path $TemporaryBackup "protected-tracked.patch"
 
 try {
     & git branch $RescueHeadBranch HEAD | Out-Null
@@ -307,6 +305,16 @@ try {
         throw "could not create $RescueHeadBranch"
     }
     Write-Host "Locked HEAD $HeadSha at $RescueHeadBranch"
+
+    & git diff --binary "--output=$ProtectedPatch" HEAD -- `
+        ".agents" `
+        "scripts" `
+        "glossary_bank" `
+        "config/glossary.json" `
+        "config/user_settings.json"
+    if ($LASTEXITCODE -ne 0) {
+        throw "could not capture tracked changes in protected paths"
+    }
 
     foreach ($relative in $RuntimeFiles) {
         $source = Join-Path $ProjectRoot $relative
@@ -358,6 +366,13 @@ try {
     & git clean @CleanArguments | Out-Null
     if ($LASTEXITCODE -ne 0) {
         throw "could not clean untracked files"
+    }
+
+    if ((Test-Path -LiteralPath $ProtectedPatch) -and ((Get-Item -LiteralPath $ProtectedPatch).Length -gt 0)) {
+        & git apply --binary --whitespace=nowarn $ProtectedPatch
+        if ($LASTEXITCODE -ne 0) {
+            throw "could not restore tracked changes in protected paths"
+        }
     }
 
     foreach ($relative in $RuntimeFiles) {
