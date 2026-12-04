@@ -118,6 +118,16 @@ class SecureIoTests(unittest.TestCase):
         with TemporaryDirectory() as temp:
             path = Path(temp) / "private.txt"
             path.write_text("old\n", encoding="utf-8")
+            # Hosted Windows runners can create files with an explicit
+            # LocalSystem ACE from the token default DACL.  The production
+            # contract intentionally preserves an explicit LocalSystem grant,
+            # so remove it here to isolate the Everyone-revocation behavior.
+            subprocess.run(
+                [icacls, str(path), "/remove:g", "*S-1-5-18"],
+                capture_output=True,
+                text=True,
+                check=False,
+            )
             result = subprocess.run(
                 [icacls, str(path), "/grant", "*S-1-1-0:(R)"],
                 capture_output=True,
@@ -127,6 +137,12 @@ class SecureIoTests(unittest.TestCase):
             if result.returncode != 0:
                 self.skipTest("unable to add a synthetic Everyone ACE")
             before = windows_acl_snapshot(path)
+            self.assertFalse(
+                any(
+                    entry.sid == "S-1-5-18" and not entry.inherited
+                    for entry in before.entries
+                )
+            )
             self.assertTrue(
                 any(
                     entry.sid == "S-1-1-0" and not entry.inherited
