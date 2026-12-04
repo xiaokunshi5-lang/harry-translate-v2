@@ -12,10 +12,12 @@ supervision until ``open_stream()`` is called again.
 from __future__ import annotations
 
 import array
+import ctypes
 import importlib
 import math
 import threading
 import time
+import uuid
 from typing import Any
 
 from app.audio.backend import (
@@ -23,6 +25,7 @@ from app.audio.backend import (
     AudioDataCallback,
     AudioDeviceError,
     AudioDeviceInfo,
+    IS_WINDOWS,
     _wrap_backend_error,
     is_loopback_device_name,
 )
@@ -45,6 +48,204 @@ VIRTUAL_INPUT_KEYWORDS = (
     "wave out",
     "what u hear",
 )
+
+_LOOPBACK_NAME_SUFFIX = " [loopback]"
+
+
+def _normalize_endpoint_name(name: str) -> str:
+    """Normalize a WASAPI endpoint name for cache-independent comparison."""
+
+    text = " ".join(str(name or "").split())
+    if text.casefold().endswith(_LOOPBACK_NAME_SUFFIX):
+        text = text[: -len(_LOOPBACK_NAME_SUFFIX)]
+    return " ".join(text.split()).casefold()
+
+
+if IS_WINDOWS:  # pragma: no cover - Windows-only COM interop
+    from ctypes import wintypes as _wintypes
+
+    _HRESULT = ctypes.c_long
+    _ULONG = ctypes.c_ulong
+    _LPVOID = ctypes.c_void_p
+    _COINIT_MULTITHREADED = 0x0
+    _CLSCTX_ALL = 23
+    _STGM_READ = 0
+    _E_RENDER = 0
+    _E_MULTIMEDIA = 1
+    _VT_LPWSTR = 31
+    _RPC_E_CHANGED_MODE = 0x80010106
+
+    # IUnknown: 0 QueryInterface, 1 AddRef, 2 Release.
+    # IMMDeviceEnumerator: 4 GetDefaultAudioEndpoint.
+    # IMMDevice: 4 OpenPropertyStore.
+    # IPropertyStore: 5 GetValue.
+    _RELEASE_INDEX = 2
+    _GET_DEFAULT_AUDIO_ENDPOINT_INDEX = 4
+    _OPEN_PROPERTY_STORE_INDEX = 4
+    _GET_VALUE_INDEX = 5
+
+    class _GUID(ctypes.Structure):
+        _fields_ = [
+            ("Data1", _wintypes.DWORD),
+            ("Data2", _wintypes.WORD),
+            ("Data3", _wintypes.WORD),
+            ("Data4", ctypes.c_ubyte * 8),
+        ]
+
+    def _make_guid(text: str) -> "_GUID":
+        value = uuid.UUID(text)
+        return _GUID(
+            value.fields[0],
+            value.fields[1],
+            value.fields[2],
+            (ctypes.c_ubyte * 8)(*value.bytes[8:]),
+        )
+
+    class _PROPERTYKEY(ctypes.Structure):
+        _fields_ = [("fmtid", _GUID), ("pid", _wintypes.DWORD)]
+
+    class _PROPVARIANT_VALUE(ctypes.Union):
+        _fields_ = [("pwszVal", ctypes.c_wchar_p), ("_padding", ctypes.c_ubyte * 16)]
+
+    class _PROPVARIANT(ctypes.Structure):
+        _fields_ = [
+            ("vt", _wintypes.USHORT),
+            ("wReserved1", _wintypes.USHORT),
+            ("wReserved2", _wintypes.USHORT),
+            ("wReserved3", _wintypes.USHORT),
+            ("value", _PROPVARIANT_VALUE),
+        ]
+
+    def _com_method(
+        pointer: _LPVOID, index: int, restype: type, *argtypes: type
+    ) -> Any:
+        vtable = ctypes.cast(
+            pointer, ctypes.POINTER(ctypes.POINTER(ctypes.c_void_p))
+        ).contents
+        prototype = ctypes.WINFUNCTYPE(restype, ctypes.c_void_p, *argtypes)
+        return prototype(vtable[index])
+
+    class _DefaultRenderProbe:
+        """Read the default render endpoint name without PortAudio's cache."""
+
+        def __init__(self) -> None:
+            self._ole32 = ctypes.WinDLL("ole32", use_last_error=True)
+            self._ole32.CoInitializeEx.restype = _HRESULT
+            self._ole32.CoInitializeEx.argtypes = [_LPVOID, _wintypes.DWORD]
+            self._ole32.CoUninitialize.restype = None
+            self._ole32.CoCreateInstance.restype = _HRESULT
+            self._ole32.CoCreateInstance.argtypes = [
+                ctypes.POINTER(_GUID),
+                _LPVOID,
+                _wintypes.DWORD,
+                ctypes.POINTER(_GUID),
+                ctypes.POINTER(_LPVOID),
+            ]
+            self._ole32.PropVariantClear.restype = _HRESULT
+            self._ole32.PropVariantClear.argtypes = [ctypes.POINTER(_PROPVARIANT)]
+            self._clsid_enumerator = _make_guid(
+                "BCDE0395-E52F-467C-8E3D-C4579291692E"
+            )
+            self._iid_enumerator = _make_guid(
+                "A95664D2-9614-4F35-A746-DE8DB63617E6"
+            )
+            self._pkey_friendly_name = _PROPERTYKEY(
+                _make_guid("a45c254e-df1c-4efd-8020-67d146a850e0"), 14
+            )
+
+        def query(self) -> str | None:
+            hr = self._ole32.CoInitializeEx(None, _COINIT_MULTITHREADED)
+            initialized = hr in (0, 1)
+            if not initialized and (hr & 0xFFFFFFFF) != _RPC_E_CHANGED_MODE:
+                return None
+            enumerator = _LPVOID()
+            device = _LPVOID()
+            store = _LPVOID()
+            try:
+                hr = self._ole32.CoCreateInstance(
+                    ctypes.byref(self._clsid_enumerator),
+                    None,
+                    _CLSCTX_ALL,
+                    ctypes.byref(self._iid_enumerator),
+                    ctypes.byref(enumerator),
+                )
+                if hr != 0:
+                    return None
+                get_default = _com_method(
+                    enumerator,
+                    _GET_DEFAULT_AUDIO_ENDPOINT_INDEX,
+                    _HRESULT,
+                    ctypes.c_int,
+                    ctypes.c_int,
+                    ctypes.POINTER(_LPVOID),
+                )
+                hr = get_default(
+                    enumerator, _E_RENDER, _E_MULTIMEDIA, ctypes.byref(device)
+                )
+                if hr != 0:
+                    return None
+                open_store = _com_method(
+                    device,
+                    _OPEN_PROPERTY_STORE_INDEX,
+                    _HRESULT,
+                    _wintypes.DWORD,
+                    ctypes.POINTER(_LPVOID),
+                )
+                hr = open_store(device, _STGM_READ, ctypes.byref(store))
+                if hr != 0:
+                    return None
+                get_value = _com_method(
+                    store,
+                    _GET_VALUE_INDEX,
+                    _HRESULT,
+                    ctypes.POINTER(_PROPERTYKEY),
+                    ctypes.POINTER(_PROPVARIANT),
+                )
+                variant = _PROPVARIANT()
+                hr = get_value(
+                    store,
+                    ctypes.byref(self._pkey_friendly_name),
+                    ctypes.byref(variant),
+                )
+                if hr != 0:
+                    return None
+                try:
+                    if variant.vt != _VT_LPWSTR or not variant.value.pwszVal:
+                        return None
+                    return str(variant.value.pwszVal).strip() or None
+                finally:
+                    self._ole32.PropVariantClear(ctypes.byref(variant))
+            finally:
+                for pointer in (store, device, enumerator):
+                    if pointer:
+                        release = _com_method(pointer, _RELEASE_INDEX, _ULONG)
+                        release(pointer)
+                if initialized:
+                    self._ole32.CoUninitialize()
+
+    _DEFAULT_RENDER_PROBE: _DefaultRenderProbe | None = None
+    _DEFAULT_RENDER_PROBE_LOCK = threading.Lock()
+
+    def _native_default_render_friendly_name() -> str | None:
+        """Return the current default Windows render endpoint friendly name."""
+
+        global _DEFAULT_RENDER_PROBE
+        with _DEFAULT_RENDER_PROBE_LOCK:
+            if _DEFAULT_RENDER_PROBE is None:
+                try:
+                    _DEFAULT_RENDER_PROBE = _DefaultRenderProbe()
+                except Exception:
+                    return None
+        try:
+            return _DEFAULT_RENDER_PROBE.query()
+        except Exception:
+            return None
+
+else:  # pragma: no cover - non-Windows keeps the cached PyAudio path
+
+    def _native_default_render_friendly_name() -> str | None:
+        return None
+
 
 try:
     import audioop as _audioop
@@ -277,6 +478,8 @@ class WasapiBackend(AudioCaptureBackend):
         self.last_error: AudioDeviceError | None = None
         self.rebuild_count = 0
         self.default_output_change_count = 0
+        self._pending_default_loopback_name = ""
+        self._pending_reenumeration_name = ""
 
     @property
     def device_index(self) -> int | None:
@@ -457,6 +660,8 @@ class WasapiBackend(AudioCaptureBackend):
         self._closed = False
         self._running = True
         self.last_error = None
+        self._pending_default_loopback_name = ""
+        self._pending_reenumeration_name = ""
 
         with self._stream_lock:
             if device is None:
@@ -594,14 +799,43 @@ class WasapiBackend(AudioCaptureBackend):
     def _default_loopback_changed(self) -> bool:
         """Return whether the Windows default playback endpoint moved.
 
-        WASAPI loopback capture is bound to the endpoint that was default at
-        open time.  The old stream can stay ``is_active()`` after the user
-        switches playback devices, so the watchdog compares endpoint identity
-        and forces a rebuild instead of trusting activity alone.
+        ``PyAudioWPatch.get_default_wasapi_loopback()`` reads PortAudio's
+        ``PaHostApiInfo.defaultOutputDevice``, which is captured during
+        ``Pa_Initialize()`` and is not refreshed by ``Pa_GetHostApiInfo()``.
+        Querying Core Audio directly is therefore the only way to notice a
+        default-endpoint switch while the capture streams stay open.
         """
 
         if not self._is_loopback:
             return False
+
+        native_name = ""
+        try:
+            native_name = str(_native_default_render_friendly_name() or "").strip()
+        except Exception:
+            native_name = ""
+
+        if native_name:
+            current = _normalize_endpoint_name(native_name)
+            if current == _normalize_endpoint_name(self._device_name):
+                self._clear_reenumeration_state()
+                return False
+            matched = self._find_cached_loopback_by_name(current)
+            if matched is None:
+                self._note_reenumeration_required(native_name)
+                return False
+            if matched.index == self._device_index:
+                self._clear_reenumeration_state()
+                return False
+            self._pending_default_loopback_name = current
+            self.default_output_change_count += 1
+            self.last_error = AudioDeviceError(
+                "audio_device_changed",
+                f"Windows 默认播放设备已切换到 {matched.name}",
+                "正在重建系统音频回环流。",
+            )
+            return True
+
         audio = self._ensure_audio()
         try:
             info = audio.get_default_wasapi_loopback()
@@ -611,7 +845,9 @@ class WasapiBackend(AudioCaptureBackend):
             self.last_error = _wrap_backend_error(self.name, error)
             return True
         if current_index == self._device_index:
+            self._clear_reenumeration_state()
             return False
+        self._pending_default_loopback_name = _normalize_endpoint_name(current_name)
         self.default_output_change_count += 1
         self.last_error = AudioDeviceError(
             "audio_device_changed",
@@ -619,6 +855,54 @@ class WasapiBackend(AudioCaptureBackend):
             "正在重建系统音频回环流。",
         )
         return True
+
+    def _find_cached_loopback_by_name(
+        self,
+        normalized_name: str,
+        devices: list[AudioDeviceInfo] | None = None,
+    ) -> AudioDeviceInfo | None:
+        """Resolve a native endpoint name against PortAudio's cached list."""
+
+        if not normalized_name:
+            return None
+        if devices is None:
+            try:
+                devices = self.list_input_devices()
+            except AudioDeviceError:
+                return None
+        for device in devices:
+            if not device.is_loopback:
+                continue
+            if _normalize_endpoint_name(device.name) == normalized_name:
+                return device
+        return None
+
+    def _note_reenumeration_required(self, native_name: str) -> None:
+        """Record an endpoint that PortAudio has not enumerated yet.
+
+        PortAudio rebuilds its device list only in ``Pa_Initialize()``.  A
+        hot-plugged endpoint needs a coordinated re-init of the shared PyAudio
+        instance with every stream closed, so this backend reports the state
+        instead of forcing a rebuild loop against the stale cached list.
+        """
+
+        normalized = _normalize_endpoint_name(native_name)
+        if normalized == self._pending_reenumeration_name:
+            return
+        self._pending_reenumeration_name = normalized
+        self.last_error = AudioDeviceError(
+            "audio_device_reenumeration_required",
+            f"Windows 默认播放设备已切换到 {native_name}，但音频库尚未枚举该端点",
+            "需要重新初始化 Windows 音频设备列表后重试。",
+        )
+
+    def _clear_reenumeration_state(self) -> None:
+        self._pending_reenumeration_name = ""
+        if (
+            self.last_error is not None
+            and self.last_error.code == "audio_device_reenumeration_required"
+        ):
+            self.last_error = None
 
     def _recover_until_ready(self) -> bool:
         backoff = RECOVERY_BACKOFF_MIN_SECONDS
@@ -649,6 +933,15 @@ class WasapiBackend(AudioCaptureBackend):
 
     def _resolve_recovery_device(self) -> dict[str, Any]:
         devices = self.list_input_devices()
+        if self._is_loopback and self._pending_default_loopback_name:
+            matched = self._find_cached_loopback_by_name(
+                self._pending_default_loopback_name,
+                devices,
+            )
+            if matched is not None:
+                self._pending_default_loopback_name = ""
+                return self._raw_device_info(matched.index)
+            self._pending_default_loopback_name = ""
         candidates = [
             device
             for device in devices
@@ -766,6 +1059,8 @@ class WasapiBackend(AudioCaptureBackend):
         with self._stream_lock:
             self._close_stream_locked()
             self._callback = None
+            self._pending_default_loopback_name = ""
+            self._pending_reenumeration_name = ""
         audio, self._audio = self._audio, None
         acquired, self._audio_acquired = self._audio_acquired, False
         if audio is not None:

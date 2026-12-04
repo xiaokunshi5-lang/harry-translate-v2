@@ -77,11 +77,15 @@ class FakeAudio:
         default_input: int = 20,
         default_loopback: int = 22,
         default_output: int = 16,
+        cached_default_loopback: int | None = None,
     ) -> None:
         self.devices = devices
         self.default_input = default_input
         self.default_loopback = default_loopback
         self.default_output = default_output
+        # Simulate PortAudio's PaHostApiInfo.defaultOutputDevice cache: the
+        # host API keeps reporting the endpoint that was default at init.
+        self.cached_default_loopback = cached_default_loopback
         self.open_calls: list[dict[str, Any]] = []
         self.streams: list[FakeStream] = []
         self.terminated = 0
@@ -99,7 +103,12 @@ class FakeAudio:
         return self.devices[self.default_input]
 
     def get_default_wasapi_loopback(self) -> dict[str, Any]:
-        return self.devices[self.default_loopback]
+        index = (
+            self.default_loopback
+            if self.cached_default_loopback is None
+            else self.cached_default_loopback
+        )
+        return self.devices[index]
 
     def get_host_api_info_by_type(self, _host_api_type: int) -> dict[str, int]:
         return {"index": 2}
@@ -183,7 +192,13 @@ class WasapiBackendTests(unittest.TestCase):
         candidate.open_stream(device=22, callback=lambda _pcm: None)
         old_stream = audio.streams[-1]
         self.assertTrue(old_stream.active)
-        self.assertFalse(candidate._default_loopback_changed())
+        with patch.object(
+            wasapi,
+            "_native_default_render_friendly_name",
+            return_value=None,
+            create=True,
+        ):
+            self.assertFalse(candidate._default_loopback_changed())
         candidate._stop_event.set()
         if candidate._watchdog is not None:
             candidate._watchdog.join(timeout=1.0)
@@ -197,13 +212,86 @@ class WasapiBackendTests(unittest.TestCase):
         )
         audio.default_loopback = 23
         self.assertTrue(old_stream.active)
-        self.assertTrue(candidate._default_loopback_changed())
+        with patch.object(
+            wasapi,
+            "_native_default_render_friendly_name",
+            return_value=None,
+            create=True,
+        ):
+            self.assertTrue(candidate._default_loopback_changed())
         self.assertEqual(candidate.default_output_change_count, 1)
         self.assertTrue(candidate._recover_until_ready())
 
         self.assertTrue(old_stream.closed)
         self.assertEqual(audio.open_calls[-1]["input_device_index"], 23)
         self.assertTrue(candidate.is_active())
+        candidate.close()
+
+    def test_native_default_change_rebuilds_when_cached_api_stays_stale(self) -> None:
+        """The host API cache keeps the old default; Core Audio sees the move."""
+
+        audio = FakeAudio(base_devices(), cached_default_loopback=22)
+        candidate = self.make_backend(audio)
+        candidate.open_stream(device=22, callback=lambda _pcm: None)
+        old_stream = audio.streams[-1]
+        candidate._stop_event.set()
+        if candidate._watchdog is not None:
+            candidate._watchdog.join(timeout=1.0)
+        candidate._watchdog = None
+        candidate._stop_event.clear()
+
+        audio.devices[23] = device_info(
+            23,
+            "Headphones (USB) [Loopback]",
+            loopback=True,
+        )
+        audio.default_loopback = 23
+        self.assertEqual(audio.get_default_wasapi_loopback()["index"], 22)
+
+        with patch.object(
+            wasapi,
+            "_native_default_render_friendly_name",
+            return_value="Headphones (USB)",
+            create=True,
+        ):
+            self.assertTrue(candidate._default_loopback_changed())
+            self.assertEqual(candidate.default_output_change_count, 1)
+            self.assertTrue(candidate._recover_until_ready())
+
+        self.assertTrue(old_stream.closed)
+        self.assertEqual(audio.open_calls[-1]["input_device_index"], 23)
+        self.assertTrue(candidate.is_active())
+        candidate.close()
+
+    def test_native_default_change_to_unenumerated_endpoint_does_not_thrash(self) -> None:
+        """A hot-plugged endpoint needs a coordinated re-init, not a rebuild loop."""
+
+        audio = FakeAudio(base_devices(), cached_default_loopback=22)
+        candidate = self.make_backend(audio)
+        candidate.open_stream(device=22, callback=lambda _pcm: None)
+        opens = len(audio.open_calls)
+        candidate._stop_event.set()
+        if candidate._watchdog is not None:
+            candidate._watchdog.join(timeout=1.0)
+        candidate._watchdog = None
+        candidate._stop_event.clear()
+        self.assertEqual(audio.get_default_wasapi_loopback()["index"], 22)
+
+        with patch.object(
+            wasapi,
+            "_native_default_render_friendly_name",
+            return_value="Headset Earphone (New USB)",
+            create=True,
+        ):
+            self.assertFalse(candidate._default_loopback_changed())
+            self.assertFalse(candidate._default_loopback_changed())
+
+        self.assertEqual(candidate.default_output_change_count, 0)
+        self.assertEqual(len(audio.open_calls), opens)
+        self.assertEqual(
+            getattr(candidate.last_error, "code", None),
+            "audio_device_reenumeration_required",
+        )
         candidate.close()
 
     def test_open_uses_native_rate_and_emits_exact_50ms_frames(self) -> None:
