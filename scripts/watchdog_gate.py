@@ -202,7 +202,10 @@ def run_argv(
 
 
 def git_output(*arguments: str, allow_failure: bool = False) -> subprocess.CompletedProcess[str]:
-    result = run_argv(("git", *arguments))
+    try:
+        result = run_argv(("git", *arguments))
+    except FileNotFoundError as error:
+        raise GateFailure(106, "Git executable is unavailable") from error
     if not allow_failure and result.returncode != 0:
         raise GateFailure(106, f"git command failed: git {' '.join(arguments)}")
     return result
@@ -379,9 +382,14 @@ def build_gate_state(settings: dict[str, str]) -> GateState:
             raise GateFailure(106, f"{label} command differs from the trusted baseline")
 
     signatures_path = baseline_dir / "test.signatures"
+    try:
+        signature_text = signatures_path.read_text(encoding="utf-8")
+    except (OSError, UnicodeDecodeError) as error:
+        raise GateFailure(106, "trusted baseline signatures must be a readable UTF-8 file") from error
+    # The Bash capture stores bare signatures, except for its no-command sentinel.
     baseline_signatures = {
-        line.strip()
-        for line in signatures_path.read_text(encoding="utf-8", errors="replace").splitlines()
+        f"SIGNATURE:{line.strip().removeprefix('SIGNATURE:')}"
+        for line in signature_text.splitlines()
         if line.strip()
     }
     baseline_test_status = manifest.get("BASELINE_TEST_STATUS", "")
@@ -522,8 +530,8 @@ def run_gate_three(state: GateState) -> None:
         return
     command = adapt_command_for_platform(state.test_command)
     result = run_shell(command)
-    output = (result.stdout or "") + (result.stderr or "")
-    current_signatures = normalized_failure_signatures(output)
+    current_signatures = normalized_failure_signatures(result.stdout or "")
+    current_signatures.update(normalized_failure_signatures(result.stderr or ""))
     if result.returncode != 0 and not current_signatures:
         current_signatures.add(f"SIGNATURE:UNCLASSIFIED_TEST_FAILURE_{result.returncode}")
     new_failures = current_signatures - state.baseline_signatures
@@ -650,4 +658,6 @@ def main(argv: list[str] | None = None) -> int:
 
 
 if __name__ == "__main__":
+    sys.stdout.reconfigure(errors="backslashreplace")
+    sys.stderr.reconfigure(errors="backslashreplace")
     raise SystemExit(main())
