@@ -118,7 +118,16 @@ class RepositoryBootstrapLayoutTests(unittest.TestCase):
         self.assertIn("runs-on: macos-15", mac_job)
         self.assertIn('test "$(uname -m)" = arm64', mac_job)
         package_job = workflow.split("  windows-package:\n", 1)[1].split("  hygiene:\n", 1)[0]
-        self.assertIn("if: github.event_name == 'workflow_dispatch' && inputs.windows_package", package_job)
+        self.assertIn("(github.event_name == 'workflow_dispatch' && inputs.windows_package)", package_job)
+
+    def test_windows_stage_pr_packages_the_candidate_commit(self) -> None:
+        workflow = (ROOT / ".github/workflows/ci.yml").read_text(encoding="utf-8")
+        package_job = workflow.split("  windows-package:\n", 1)[1].split("  hygiene:\n", 1)[0]
+        self.assertIn("needs: python-windows", package_job)
+        self.assertIn("github.event_name == 'pull_request'", package_job)
+        self.assertIn("startsWith(github.head_ref, 'windows/stage-')", package_job)
+        self.assertIn("ref: ${{ github.event.pull_request.head.sha || github.sha }}", package_job)
+        self.assertIn("$env:GITHUB_SHA = git rev-parse HEAD", package_job)
 
     def test_windows_package_job_reports_missing_scripts_before_building(self) -> None:
         workflow = (ROOT / ".github/workflows/ci.yml").read_text(encoding="utf-8")
