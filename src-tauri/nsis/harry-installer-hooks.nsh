@@ -1,0 +1,42 @@
+; HARRY Translate Windows NSIS hooks.
+; - Downgrades are blocked by tauri.windows.conf.json.
+; - Install/uninstall refuse while Sidecar is alive; no process-name killing.
+; - HARRY user data is not deleted by this hook. The Tauri uninstall checkbox
+;   only removes Tauri/WebView2 bundle cache, as stated by the custom English
+;   language file. A native-handle-anchored deletion flow is future work.
+
+!include LogicLib.nsh
+
+Var HarrySidecarProbe
+
+!macro HarryAbortIfSidecarRunning Phase
+  nsis_tauri_utils::FindProcessCurrentUser "harry-sidecar.exe"
+  Pop $HarrySidecarProbe
+  ${If} $HarrySidecarProbe = 0
+    IfSilent HarrySidecarSilent_${Phase} 0
+    MessageBox MB_OK|MB_ICONSTOP "HARRY Translate Sidecar is still running. Exit the application and retry. The installer will not terminate processes."
+    Abort
+    HarrySidecarSilent_${Phase}:
+      SetErrorLevel 2
+      Abort
+  ${EndIf}
+!macroend
+
+!macro NSIS_HOOK_PREINSTALL
+  !insertmacro HarryAbortIfSidecarRunning PreInstall
+!macroend
+
+!macro NSIS_HOOK_POSTINSTALL
+  ${IfNot} ${FileExists} "$INSTDIR\harry-sidecar.exe"
+    IfSilent HarryPostInstallMissingSilent 0
+    MessageBox MB_OK|MB_ICONSTOP "Installation incomplete: harry-sidecar.exe was not found. Download the installer again."
+    Abort
+    HarryPostInstallMissingSilent:
+      SetErrorLevel 2
+      Abort
+  ${EndIf}
+!macroend
+
+!macro NSIS_HOOK_PREUNINSTALL
+  !insertmacro HarryAbortIfSidecarRunning PreUninstall
+!macroend

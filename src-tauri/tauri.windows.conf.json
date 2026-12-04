@@ -6,6 +6,16 @@
   "bundle": {
     "targets": ["nsis"],
     "icon": ["icons/icon.ico"],
-    "windows": { "nsis": { "installMode": "currentUser" } }
+    "windows": {
+      "allowDowngrades": false,
+      "nsis": {
+        "installMode": "currentUser",
+        "installerHooks": "nsis/harry-installer-hooks.nsh",
+        "languages": ["English"],
+        "customLanguageFiles": {
+          "English": "nsis/languages/English.nsh"
+        }
+      }
+    }
   }
 }
