@@ -2,11 +2,12 @@
 
 from __future__ import annotations
 
+import threading
 import unittest
 from unittest.mock import patch
 
 from app.audio.backend import AudioDeviceError, AudioDeviceInfo
-from app.main import AudioRuntime
+from app.main import WINDOWS_REFRESH_MAX_ATTEMPTS, AudioRuntime
 
 
 class FakeManager:
@@ -21,20 +22,28 @@ class FakeManager:
 MIC = AudioDeviceInfo(20, "阵列麦克风", 2, 48_000.0, False)
 STUDIO_MIC = AudioDeviceInfo(21, "Studio Mic", 1, 48_000.0, False)
 LOOPBACK = AudioDeviceInfo(22, "Speaker [Loopback]", 2, 48_000.0, True)
+HEADPHONES = AudioDeviceInfo(23, "Headphones [Loopback]", 2, 48_000.0, True)
 
 
 class FakeWasapiBackend:
     instances: list["FakeWasapiBackend"] = []
+    devices: list[AudioDeviceInfo] = [MIC, STUDIO_MIC, LOOPBACK]
+    loopback_device: AudioDeviceInfo = LOOPBACK
     fail_loopback = False
     fail_microphone = False
     fail_all = False
 
-    def __init__(self) -> None:
+    def __init__(self, on_reenumeration_required=None) -> None:
         self.device: int | None = None
         self.callback = None
         self.closed = False
         self._device_name = ""
         self._is_loopback = False
+        self.reenumeration_error = None
+        self.last_error = None
+        self.rebuild_count = 0
+        self.default_output_change_count = 0
+        self._on_reenumeration_required = on_reenumeration_required
         FakeWasapiBackend.instances.append(self)
 
     @property
@@ -51,7 +60,7 @@ class FakeWasapiBackend:
 
     @staticmethod
     def list_input_devices() -> list[AudioDeviceInfo]:
-        return [MIC, STUDIO_MIC, LOOPBACK]
+        return list(FakeWasapiBackend.devices)
 
     @staticmethod
     def default_input_device() -> AudioDeviceInfo:
@@ -63,7 +72,7 @@ class FakeWasapiBackend:
 
     @staticmethod
     def default_loopback_device() -> AudioDeviceInfo:
-        return LOOPBACK
+        return FakeWasapiBackend.loopback_device
 
     def open_stream(self, device=None, callback=None, **_kwargs) -> None:
         if FakeWasapiBackend.fail_all:
@@ -74,9 +83,21 @@ class FakeWasapiBackend:
             raise RuntimeError("microphone disappeared")
         self.device = device
         self.callback = callback
-        device_info = next(item for item in (MIC, STUDIO_MIC, LOOPBACK) if item.index == device)
+        device_info = next(
+            item for item in FakeWasapiBackend.devices if item.index == device
+        )
         self._device_name = device_info.name
         self._is_loopback = device_info.is_loopback
+
+    def signal_reenumeration(self, name: str) -> None:
+        self.reenumeration_error = AudioDeviceError(
+            "audio_device_reenumeration_required",
+            f"Windows 默认播放设备已切换到 {name}，但音频库尚未枚举该端点",
+            "需要重新初始化 Windows 音频设备列表后重试。",
+        )
+        callback = self._on_reenumeration_required
+        if callback is not None:
+            callback(self)
 
     def close(self) -> None:
         self.closed = True
@@ -97,6 +118,8 @@ class FakeMacBackend:
 class AudioRuntimeTests(unittest.TestCase):
     def setUp(self) -> None:
         FakeWasapiBackend.instances = []
+        FakeWasapiBackend.devices = [MIC, STUDIO_MIC, LOOPBACK]
+        FakeWasapiBackend.loopback_device = LOOPBACK
         FakeWasapiBackend.fail_loopback = False
         FakeWasapiBackend.fail_microphone = False
         FakeWasapiBackend.fail_all = False
@@ -112,6 +135,16 @@ class AudioRuntimeTests(unittest.TestCase):
         ):
             self.assertTrue(runtime.start())
         return runtime
+
+    def refresh_runtime(self, runtime: AudioRuntime, native_name: str) -> None:
+        with (
+            patch("app.audio.wasapi.WasapiBackend", FakeWasapiBackend),
+            patch(
+                "app.audio.wasapi._native_default_render_friendly_name",
+                return_value=native_name,
+            ),
+        ):
+            runtime._refresh_windows_streams()
 
     def test_both_mode_mixes_microphone_and_system_into_one_frame_per_channel(self) -> None:
         manager = FakeManager("both")
@@ -237,6 +270,114 @@ class AudioRuntimeTests(unittest.TestCase):
         self.assertFalse(runtime.is_running)
         self.assertIsNone(runtime.mixer)
         self.assertTrue(all(item.closed for item in FakeWasapiBackend.instances))
+
+    def test_refresh_callback_only_signals_and_runs_on_runtime_worker(self) -> None:
+        manager = FakeManager("both")
+        runtime = self.start_runtime(manager)
+        system = next(item for item in FakeWasapiBackend.instances if item.device == 22)
+        refreshed = threading.Event()
+
+        with patch.object(
+            runtime,
+            "_refresh_windows_streams",
+            side_effect=lambda *_args, **_kwargs: refreshed.set(),
+        ):
+            system.signal_reenumeration("Headphones")
+            self.assertTrue(refreshed.wait(2.0))
+
+        self.assertFalse(system.closed)
+        self.assertIsNotNone(runtime._refresh_thread)
+        self.assertIsNot(runtime._refresh_thread, threading.current_thread())
+        runtime.stop()
+
+    def test_refresh_reopens_explicit_mic_and_new_loopback(self) -> None:
+        manager = FakeManager("both")
+        runtime = self.start_runtime(manager, {"input_device": "Studio Mic"})
+        old_microphone = next(
+            item for item in FakeWasapiBackend.instances if item.device == 21
+        )
+        old_system = next(item for item in FakeWasapiBackend.instances if item.device == 22)
+        FakeWasapiBackend.devices = [MIC, STUDIO_MIC, LOOPBACK, HEADPHONES]
+        FakeWasapiBackend.loopback_device = HEADPHONES
+        instances_before = len(FakeWasapiBackend.instances)
+
+        self.refresh_runtime(runtime, "Headphones")
+
+        self.assertTrue(old_microphone.closed)
+        self.assertTrue(old_system.closed)
+        self.assertEqual(runtime._refresh_count, 1)
+        self.assertIsNone(runtime._refresh_error)
+        self.assertIsNotNone(runtime.mixer)
+        self.assertEqual(
+            sorted(item.device for item in runtime.backends),
+            [21, 23],
+        )
+        self.assertEqual(len(FakeWasapiBackend.instances) - instances_before, 2)
+        runtime.stop()
+
+    def test_refresh_degrades_to_mic_after_bounded_stale_retries(self) -> None:
+        manager = FakeManager("both")
+        runtime = self.start_runtime(manager)
+        instances_before = len(FakeWasapiBackend.instances)
+
+        self.refresh_runtime(runtime, "Headset Earphone (New USB)")
+
+        self.assertIsNotNone(runtime._refresh_error)
+        self.assertEqual(
+            runtime._refresh_error.code,
+            "audio_device_reenumeration_required",
+        )
+        self.assertTrue(runtime.is_running)
+        self.assertIsNone(runtime.mixer)
+        self.assertEqual([item.device for item in runtime.backends], [20])
+        self.assertLessEqual(
+            len(FakeWasapiBackend.instances) - instances_before,
+            WINDOWS_REFRESH_MAX_ATTEMPTS * 2 + 1,
+        )
+        runtime._on_microphone_audio(b"\x00\x00" * 800)
+        warnings = runtime.audio_warnings()
+        self.assertEqual(warnings[0]["source"], "system")
+        self.assertEqual(
+            warnings[0]["code"],
+            "audio_device_reenumeration_required",
+        )
+        runtime.stop()
+
+    def test_refresh_does_not_restart_an_ended_session(self) -> None:
+        manager = FakeManager("both")
+        runtime = self.start_runtime(manager)
+        runtime.stop()
+        instances_before = len(FakeWasapiBackend.instances)
+
+        self.refresh_runtime(runtime, "Headphones")
+
+        self.assertFalse(runtime.is_running)
+        self.assertEqual(runtime.backends, [])
+        self.assertEqual(len(FakeWasapiBackend.instances), instances_before)
+
+    def test_refresh_keeps_missing_explicit_mic_error_and_follows_system(self) -> None:
+        manager = FakeManager("both")
+        runtime = self.start_runtime(manager, {"input_device": "Missing Mic"})
+        self.assertIsNotNone(runtime.last_microphone_error)
+        self.assertEqual(
+            runtime.last_microphone_error.code,
+            "input_device_missing",
+        )
+        FakeWasapiBackend.devices = [MIC, STUDIO_MIC, LOOPBACK, HEADPHONES]
+        FakeWasapiBackend.loopback_device = HEADPHONES
+
+        self.refresh_runtime(runtime, "Headphones")
+
+        self.assertTrue(runtime.is_running)
+        self.assertIsNone(runtime._refresh_error)
+        self.assertIsNone(runtime.mixer)
+        self.assertEqual([item.device for item in runtime.backends], [23])
+        self.assertIsNotNone(runtime.last_microphone_error)
+        self.assertEqual(
+            runtime.last_microphone_error.code,
+            "input_device_missing",
+        )
+        runtime.stop()
 
     def test_macos_path_keeps_single_default_stream(self) -> None:
         manager = FakeManager("both")

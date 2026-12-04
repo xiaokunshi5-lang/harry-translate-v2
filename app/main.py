@@ -64,6 +64,8 @@ SERVICE_ID = "harry-translate-v2"
 OVERLAY_CONTROL_HOST = "127.0.0.1"
 SUPPORTED_PAGES = ("/", "/en", "/zh", "/split", "/settings", "/hud")
 IS_WINDOWS = os.name == "nt"
+WINDOWS_REFRESH_MAX_ATTEMPTS = 3
+WINDOWS_REFRESH_BACKOFF_SECONDS = 0.2
 OVERLAY_BINARY_CANDIDATES = (
     "src-tauri/target/debug/harry-translate-mac",
     "src-tauri/target/release/harry-translate-mac",
@@ -96,6 +98,12 @@ class AudioRuntime:
         self._settings_provider = settings_provider
         self._lock = threading.RLock()
         self._running = False
+        self._refresh_event = threading.Event()
+        self._refresh_stop = threading.Event()
+        self._refresh_thread: threading.Thread | None = None
+        self._refresh_generation = 0
+        self._refresh_error: AudioDeviceError | None = None
+        self._refresh_count = 0
 
     @property
     def is_running(self) -> bool:
@@ -161,16 +169,43 @@ class AudioRuntime:
         return {}
 
     def audio_warnings(self) -> list[dict[str, Any]]:
-        """Structured startup degradations that must reach the client."""
+        """Structured degradations that must reach the client.
+
+        ``WasapiBackend._on_audio`` clears ``last_error`` on every successful
+        callback, so re-enumeration degradation is reported from dedicated
+        persistent fields instead.
+        """
 
         warnings: list[dict[str, Any]] = []
+        seen: set[tuple[str, str]] = set()
         for source, error in (
             ("microphone", self.last_microphone_error),
             ("system", self.last_system_error),
         ):
             if error is None:
                 continue
+            key = (source, error.code)
+            if key in seen:
+                continue
+            seen.add(key)
             warnings.append({"source": source, **error.as_dict()})
+        with self._lock:
+            backends = list(self.backends)
+            refresh_error = self._refresh_error
+        if refresh_error is not None:
+            key = ("system", refresh_error.code)
+            if key not in seen:
+                seen.add(key)
+                warnings.append({"source": "system", **refresh_error.as_dict()})
+        for backend in backends:
+            error = getattr(backend, "reenumeration_error", None)
+            if error is None:
+                continue
+            key = ("system", error.code)
+            if key in seen:
+                continue
+            seen.add(key)
+            warnings.append({"source": "system", **error.as_dict()})
         return warnings
 
     def diagnostics(self) -> dict[str, Any]:
@@ -180,9 +215,15 @@ class AudioRuntime:
             backends = list(self.backends)
             running = self._running
             mixer = self.mixer
+            refresh_error = self._refresh_error
+            refresh_count = self._refresh_count
         return {
             "mode": str(getattr(self.manager, "audio_source", "") or ""),
             "running": running,
+            "refresh_count": refresh_count,
+            "refresh_error": (
+                refresh_error.as_dict() if refresh_error is not None else None
+            ),
             "backends": [
                 {
                     "index": getattr(backend, "device_index", None),
@@ -195,6 +236,11 @@ class AudioRuntime:
                     "last_error": (
                         backend.last_error.as_dict()
                         if getattr(backend, "last_error", None) is not None
+                        else None
+                    ),
+                    "reenumeration_error": (
+                        backend.reenumeration_error.as_dict()
+                        if getattr(backend, "reenumeration_error", None) is not None
                         else None
                     ),
                 }
@@ -213,28 +259,36 @@ class AudioRuntime:
             ),
         }
 
-    def _start_windows_streams(self) -> None:
-        from app.audio.wasapi import WasapiBackend, select_input_device
-
-        mode = str(getattr(self.manager, "audio_source", "microphone") or "microphone")
-        settings = self._load_settings()
-        input_selector = settings.get("input_device")
-        plans: list[tuple[str, Any]] = []
-        self.mixer = None
+    def _windows_plans(
+        self, mode: str
+    ) -> tuple[list[tuple[str, Callable[[bytes], None]]], bool]:
+        plans: list[tuple[str, Callable[[bytes], None]]] = []
         if mode in {"microphone", "both"}:
             plans.append(("microphone", self._on_mix_microphone))
         if mode in {"system", "both"}:
             plans.append(("system", self._on_mix_system))
         if not plans:
             plans.append(("microphone", self._on_mix_microphone))
-        if mode == "both":
-            self.mixer = PcmMixer()
+        return plans, mode == "both"
 
-        opened: list[WasapiBackend] = []
+    def _open_windows_plans(
+        self,
+        plans: list[tuple[str, Callable[[bytes], None]]],
+        input_selector: Any,
+        *,
+        on_reenumeration_required: Callable[[Any], None] | None = None,
+    ) -> tuple[list[Any], set[str], list[AudioDeviceError]]:
+        from app.audio.wasapi import WasapiBackend, select_input_device
+
+        opened: list[Any] = []
         opened_sources: set[str] = set()
         errors: list[AudioDeviceError] = []
         for source, callback in plans:
-            backend = WasapiBackend()
+            backend = WasapiBackend(
+                on_reenumeration_required=(
+                    on_reenumeration_required if source == "system" else None
+                )
+            )
             try:
                 if source == "system":
                     device = backend.default_loopback_device()
@@ -264,7 +318,37 @@ class AudioRuntime:
                 continue
             opened.append(backend)
             opened_sources.add(source)
+            if source == "system":
+                self.last_system_error = None
+            else:
+                self.last_microphone_error = None
+        return opened, opened_sources, errors
 
+    def _install_windows_streams(
+        self,
+        opened: list[Any],
+        opened_sources: set[str],
+        *,
+        mixer_enabled: bool,
+    ) -> None:
+        self.backends = opened
+        self.backend = opened[0] if opened else None
+        if mixer_enabled and opened_sources == {"microphone", "system"}:
+            self.mixer = PcmMixer()
+        else:
+            self.mixer = None
+        self._running = bool(opened)
+
+    def _start_windows_streams(self) -> None:
+        mode = str(getattr(self.manager, "audio_source", "microphone") or "microphone")
+        settings = self._load_settings()
+        plans, mixer_enabled = self._windows_plans(mode)
+        self.mixer = None
+        opened, opened_sources, errors = self._open_windows_plans(
+            plans,
+            settings.get("input_device"),
+            on_reenumeration_required=self._request_windows_refresh,
+        )
         if not opened:
             self.mixer = None
             if errors:
@@ -274,11 +358,195 @@ class AudioRuntime:
                 "没有可用的音频采集设备",
                 "检查 Windows 麦克风与播放设备后重试。",
             )
-        if self.mixer is not None and opened_sources != {"microphone", "system"}:
+        self._install_windows_streams(
+            opened,
+            opened_sources,
+            mixer_enabled=mixer_enabled,
+        )
+        self._start_refresh_worker()
+
+    def _request_windows_refresh(self, _backend: Any = None) -> None:
+        """Signal the runtime worker; never stop/join from the watchdog thread."""
+
+        self._refresh_event.set()
+
+    def _start_refresh_worker(self) -> None:
+        if self._refresh_thread is not None and self._refresh_thread.is_alive():
+            return
+        self._refresh_generation += 1
+        generation = self._refresh_generation
+        self._refresh_stop.clear()
+        self._refresh_event.clear()
+        self._refresh_thread = threading.Thread(
+            target=self._refresh_worker,
+            args=(generation,),
+            name="wasapi-runtime-refresh",
+            daemon=True,
+        )
+        self._refresh_thread.start()
+
+    def _stop_refresh_worker(self) -> None:
+        self._refresh_stop.set()
+        self._refresh_event.set()
+        worker = self._refresh_thread
+        if worker is not None and worker is not threading.current_thread():
+            worker.join(timeout=2.0)
+        if worker is None or not worker.is_alive():
+            self._refresh_thread = None
+
+    def _refresh_worker(self, generation: int) -> None:
+        while (
+            not self._refresh_stop.is_set()
+            and self._refresh_generation == generation
+        ):
+            if not self._refresh_event.wait():
+                continue
+            self._refresh_event.clear()
+            if (
+                self._refresh_stop.is_set()
+                or self._refresh_generation != generation
+            ):
+                return
+            try:
+                self._refresh_windows_streams(generation)
+            except Exception as error:
+                with self._lock:
+                    self._refresh_error = (
+                        error
+                        if isinstance(error, AudioDeviceError)
+                        else AudioDeviceError(
+                            "audio_refresh_error",
+                            f"Windows 音频设备刷新失败: {error}",
+                            "检查 Windows 声音设置后重试。",
+                        )
+                    )
+
+    def _close_backends(self) -> None:
+        with self._lock:
+            backends, self.backends = self.backends, []
+            self.backend = None
             self.mixer = None
-        self.backends = opened
-        self.backend = opened[0]
-        self._running = True
+        for backend in backends:
+            backend.close()
+
+    def _loopback_follows_native(self, opened: list[Any], native_name: str) -> bool:
+        from app.audio.wasapi import _normalize_endpoint_name
+
+        wanted = _normalize_endpoint_name(native_name)
+        if not wanted:
+            return False
+        for backend in opened:
+            if not bool(getattr(backend, "is_loopback", False)):
+                continue
+            if (
+                _normalize_endpoint_name(str(getattr(backend, "device_name", "")))
+                == wanted
+            ):
+                return True
+        return False
+
+    def _refresh_windows_streams(self, generation: int | None = None) -> None:
+        from app.audio.wasapi import _native_default_render_friendly_name
+
+        native_name = ""
+
+        for attempt in range(WINDOWS_REFRESH_MAX_ATTEMPTS):
+            native_name = str(
+                _native_default_render_friendly_name() or ""
+            ).strip()
+            if not native_name:
+                with self._lock:
+                    if self._running:
+                        self._refresh_error = AudioDeviceError(
+                            "audio_device_probe_failed",
+                            "无法读取 Windows 默认播放设备",
+                            "检查 Windows 音频服务后重试。",
+                        )
+                return
+            with self._lock:
+                if generation is not None and self._refresh_generation != generation:
+                    return
+                current = list(self.backends)
+            if self._loopback_follows_native(current, native_name):
+                self._refresh_error = None
+                return
+            self._close_backends()
+            with self._lock:
+                if (
+                    not self._running
+                    or self._refresh_stop.is_set()
+                    or (
+                        generation is not None
+                        and self._refresh_generation != generation
+                    )
+                ):
+                    return
+                self.last_microphone_error = None
+                self.last_system_error = None
+                mode = str(
+                    getattr(self.manager, "audio_source", "microphone")
+                    or "microphone"
+                )
+                plans, mixer_enabled = self._windows_plans(mode)
+                settings = self._load_settings()
+                opened, opened_sources, _errors = self._open_windows_plans(
+                    plans,
+                    settings.get("input_device"),
+                    on_reenumeration_required=self._request_windows_refresh,
+                )
+                if self._loopback_follows_native(opened, native_name):
+                    self._install_windows_streams(
+                        opened,
+                        opened_sources,
+                        mixer_enabled=mixer_enabled,
+                    )
+                    self._refresh_error = None
+                    self._refresh_count += 1
+                    return
+            for backend in opened:
+                backend.close()
+            if attempt + 1 < WINDOWS_REFRESH_MAX_ATTEMPTS:
+                if self._refresh_stop.wait(
+                    WINDOWS_REFRESH_BACKOFF_SECONDS * (2**attempt)
+                ):
+                    return
+
+        self._close_backends()
+        with self._lock:
+            if (
+                not self._running
+                or self._refresh_stop.is_set()
+                or (
+                    generation is not None
+                    and self._refresh_generation != generation
+                )
+            ):
+                return
+            self.last_microphone_error = None
+            self.last_system_error = None
+            mode = str(
+                getattr(self.manager, "audio_source", "microphone") or "microphone"
+            )
+            plans, _mixer_enabled = self._windows_plans(mode)
+            settings = self._load_settings()
+            mic_plans = [plan for plan in plans if plan[0] == "microphone"]
+            opened: list[Any] = []
+            opened_sources: set[str] = set()
+            if mic_plans:
+                opened, opened_sources, _errors = self._open_windows_plans(
+                    mic_plans,
+                    settings.get("input_device"),
+                )
+            self._install_windows_streams(
+                opened,
+                opened_sources,
+                mixer_enabled=False,
+            )
+            self._refresh_error = AudioDeviceError(
+                "audio_device_reenumeration_required",
+                f"Windows 默认播放设备 {native_name} 重新枚举后仍不可用",
+                "确认 Windows 播放设备已启用后重试。",
+            )
 
     def start(self) -> bool:
         with self._lock:
@@ -286,6 +554,8 @@ class AudioRuntime:
                 return True
             self.last_system_error = None
             self.last_microphone_error = None
+            self._refresh_error = None
+            self._refresh_count = 0
             self.mixer = None
             try:
                 if IS_WINDOWS:
@@ -308,12 +578,9 @@ class AudioRuntime:
 
     def stop(self) -> None:
         with self._lock:
-            backends, self.backends = self.backends, []
-            self.backend = None
-            self.mixer = None
             self._running = False
-        for backend in backends:
-            backend.close()
+        self._stop_refresh_worker()
+        self._close_backends()
 
 
 def bind_server_socket(

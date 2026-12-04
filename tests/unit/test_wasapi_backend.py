@@ -294,6 +294,63 @@ class WasapiBackendTests(unittest.TestCase):
         )
         candidate.close()
 
+    def test_reenumeration_callback_fires_once_per_native_name(self) -> None:
+        audio = FakeAudio(base_devices(), cached_default_loopback=22)
+        calls: list[wasapi.WasapiBackend] = []
+        candidate = wasapi.WasapiBackend(
+            module=make_module(audio),
+            on_reenumeration_required=calls.append,
+        )
+        candidate.open_stream(device=22, callback=lambda _pcm: None)
+        candidate._stop_event.set()
+        if candidate._watchdog is not None:
+            candidate._watchdog.join(timeout=1.0)
+        candidate._watchdog = None
+        candidate._stop_event.clear()
+
+        with patch.object(
+            wasapi,
+            "_native_default_render_friendly_name",
+            return_value="Headset Earphone (New USB)",
+            create=True,
+        ):
+            self.assertFalse(candidate._default_loopback_changed())
+            self.assertFalse(candidate._default_loopback_changed())
+
+        self.assertEqual(len(calls), 1)
+        self.assertIs(calls[0], candidate)
+        candidate.close()
+
+    def test_reenumeration_signal_survives_successful_audio_callbacks(self) -> None:
+        audio = FakeAudio(base_devices(), cached_default_loopback=22)
+        candidate = self.make_backend(audio)
+        candidate.open_stream(device=22, callback=lambda _pcm: None)
+        candidate._stop_event.set()
+        if candidate._watchdog is not None:
+            candidate._watchdog.join(timeout=1.0)
+        candidate._watchdog = None
+        candidate._stop_event.clear()
+
+        with patch.object(
+            wasapi,
+            "_native_default_render_friendly_name",
+            return_value="Headset Earphone (New USB)",
+            create=True,
+        ):
+            self.assertFalse(candidate._default_loopback_changed())
+
+        self.assertIsNotNone(candidate.last_error)
+        self.assertIsNotNone(candidate.reenumeration_error)
+        raw = array.array("h", [0] * (2_400 * 2)).tobytes()
+        self.assertEqual(candidate._on_audio(raw, 2_400, None, 0), (None, 0))
+        self.assertIsNone(candidate.last_error)
+        self.assertIsNotNone(candidate.reenumeration_error)
+        self.assertEqual(
+            candidate.reenumeration_error.code,
+            "audio_device_reenumeration_required",
+        )
+        candidate.close()
+
     def test_open_uses_native_rate_and_emits_exact_50ms_frames(self) -> None:
         audio = FakeAudio(base_devices())
         candidate = self.make_backend(audio)
@@ -446,6 +503,43 @@ class WasapiBackendTests(unittest.TestCase):
             self.assertEqual(audio.terminated, 0)
             second.close()
             self.assertEqual(audio.terminated, 1)
+        finally:
+            wasapi._reset_shared_audio_for_tests()
+
+
+    def test_shared_audio_recreated_after_last_backend_closes(self) -> None:
+        wasapi._reset_shared_audio_for_tests()
+        first_audio = FakeAudio(base_devices())
+        second_audio = FakeAudio(base_devices())
+        created: list[FakeAudio] = []
+
+        def make_audio() -> FakeAudio:
+            audio = first_audio if not created else second_audio
+            created.append(audio)
+            return audio
+
+        module = types.SimpleNamespace(
+            PyAudio=make_audio,
+            paInt16=8,
+            paContinue=0,
+            paAbort=2,
+            paWASAPI=13,
+        )
+        first = wasapi.WasapiBackend(module=module, shared_audio=True)
+        second = wasapi.WasapiBackend(module=module, shared_audio=True)
+        try:
+            first._ensure_audio()
+            second._ensure_audio()
+            self.assertEqual(len(created), 1)
+            first.close()
+            second.close()
+            self.assertEqual(first_audio.terminated, 1)
+
+            third = wasapi.WasapiBackend(module=module, shared_audio=True)
+            third._ensure_audio()
+            self.assertEqual(len(created), 2)
+            self.assertIs(third._audio, second_audio)
+            third.close()
         finally:
             wasapi._reset_shared_audio_for_tests()
 
