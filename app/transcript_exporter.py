@@ -3,9 +3,7 @@
 from __future__ import annotations
 
 import json
-import os
 import re
-import tempfile
 import threading
 import time
 from dataclasses import dataclass
@@ -14,6 +12,7 @@ from pathlib import Path
 from typing import Any
 
 from app.platform_lock import exclusive_file_lock
+from app.secure_io import atomic_write_text, secure_file
 
 SESSION_ID_RE = re.compile(r"^[A-Za-z0-9_-]{6,64}$")
 FORBIDDEN_METER_KEYS = {
@@ -200,6 +199,7 @@ class SessionPersistenceManager:
         path = self._session_path(session_id)
         if not path.is_file():
             return None
+        secure_file(path, 0o600)
         try:
             data = json.loads(path.read_text(encoding="utf-8"))
         except (OSError, UnicodeError, json.JSONDecodeError):
@@ -207,37 +207,8 @@ class SessionPersistenceManager:
         return data if isinstance(data, dict) else None
 
     def _atomic_write(self, path: Path, payload: dict[str, Any]) -> None:
-        temp_name = ""
-        path.parent.mkdir(parents=True, exist_ok=True)
-        try:
-            with tempfile.NamedTemporaryFile(
-                mode="w",
-                encoding="utf-8",
-                newline="\n",
-                dir=path.parent,
-                prefix=f".{path.name}.",
-                suffix=".tmp",
-                delete=False,
-            ) as handle:
-                temp_name = handle.name
-                json.dump(payload, handle, ensure_ascii=False, indent=2)
-                handle.write("\n")
-                handle.flush()
-                os.fsync(handle.fileno())
-            os.chmod(temp_name, 0o600)
-            os.replace(temp_name, path)
-            os.chmod(path, 0o600)
-            try:
-                directory_fd = os.open(path.parent, os.O_RDONLY)
-                try:
-                    os.fsync(directory_fd)
-                finally:
-                    os.close(directory_fd)
-            except OSError:
-                pass
-        finally:
-            if temp_name:
-                Path(temp_name).unlink(missing_ok=True)
+        content = json.dumps(payload, ensure_ascii=False, indent=2) + "\n"
+        atomic_write_text(path, content, mode=0o600)
 
     def save(self, raw_payload: dict[str, Any]) -> dict[str, Any]:
         if not isinstance(raw_payload, dict):
@@ -296,6 +267,7 @@ class SessionPersistenceManager:
         candidates: list[tuple[float, dict[str, Any]]] = []
         for path in self.exports_dir.glob("session_*.json"):
             try:
+                secure_file(path, 0o600)
                 data = json.loads(path.read_text(encoding="utf-8"))
             except (OSError, UnicodeError, json.JSONDecodeError):
                 continue

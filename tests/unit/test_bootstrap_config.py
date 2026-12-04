@@ -19,6 +19,7 @@ from unittest.mock import patch
 from websocket import create_connection
 
 from app.config_store import ConfigStore, KeyValidator
+from app.secure_io import windows_acl_snapshot, windows_private_acl
 from app.main import PortBindingError, bind_server_socket, create_app
 from tests.shell_support import bash_executable
 from tests.sidecar_support import read_sidecar_ready, stop_sidecar
@@ -102,10 +103,16 @@ class ConfigStoreTests(unittest.TestCase):
         self.environment_patch.stop()
         self.temporary.cleanup()
 
+    def assert_private_file(self, path: Path) -> None:
+        if os.name == "nt":
+            self.assertTrue(windows_private_acl(path))
+        else:
+            self.assertEqual(stat.S_IMODE(path.stat().st_mode), 0o600)
+
     def test_missing_env_is_created_with_owner_only_permissions(self) -> None:
         store = ConfigStore(self.root)
         self.assertTrue(store.env_path.is_file())
-        self.assertEqual(stat.S_IMODE(store.env_path.stat().st_mode), 0o600)
+        self.assert_private_file(store.env_path)
         self.assertTrue(store.needs_setup)
         self.assertEqual(store.key_mask, "")
 
@@ -115,7 +122,44 @@ class ConfigStoreTests(unittest.TestCase):
         env_path.write_text(original, encoding="utf-8")
         ConfigStore(self.root)
         self.assertEqual(env_path.read_text(encoding="utf-8"), original)
-        self.assertEqual(stat.S_IMODE(env_path.stat().st_mode), 0o600)
+        self.assert_private_file(env_path)
+
+    def test_existing_settings_acl_is_repaired_on_startup(self) -> None:
+        settings_path = self.root / "config" / "user_settings.json"
+        settings_path.write_text('{"target_lang": "fr"}\n', encoding="utf-8")
+        store = ConfigStore(self.root)
+        self.assertEqual(store.load_settings()["target_lang"], "fr")
+        self.assert_private_file(settings_path)
+
+    @unittest.skipUnless(os.name == "nt", "Windows ACL regression")
+    def test_existing_env_everyone_acl_is_revoked_on_startup(self) -> None:
+        icacls = shutil.which("icacls")
+        if not icacls:
+            self.skipTest("icacls is unavailable")
+        env_path = self.root / ".env"
+        env_path.write_text("# Existing configuration for the ACL test\n", encoding="utf-8")
+        result = subprocess.run(
+            [icacls, str(env_path), "/grant", "*S-1-1-0:(R)"],
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        if result.returncode != 0:
+            self.skipTest("unable to add a synthetic Everyone ACE")
+        self.assertTrue(
+            any(
+                entry.sid == "S-1-1-0" and not entry.inherited
+                for entry in windows_acl_snapshot(env_path).entries
+            )
+        )
+
+        ConfigStore(self.root)
+
+        snapshot = windows_acl_snapshot(env_path)
+        self.assertTrue(snapshot.protected)
+        self.assertFalse(any(entry.inherited for entry in snapshot.entries))
+        self.assertFalse(any(entry.sid == "S-1-1-0" for entry in snapshot.entries))
+        self.assertTrue(windows_private_acl(env_path))
 
     def test_known_placeholders_and_control_characters_are_rejected(self) -> None:
         for value in [
@@ -138,6 +182,7 @@ class ConfigStoreTests(unittest.TestCase):
     def test_valid_key_is_masked_and_redacted_from_responses(self) -> None:
         store = ConfigStore(self.root)
         self.assertEqual(store.set_api_key(VALID_KEY), "sk-****abcd")
+        self.assert_private_file(store.env_path)
 
         application = create_app(self.root)
         config_response = asyncio.run(asgi_request(application, "/api/config"))
@@ -171,7 +216,7 @@ class ConfigStoreTests(unittest.TestCase):
         self.assertEqual(accepted.status, 200)
         self.assertEqual(json.loads(accepted.body)["key_mask"], "sk-****abcd")
         self.assertNotIn(VALID_KEY.encode("utf-8"), accepted.body)
-        self.assertEqual(stat.S_IMODE((self.root / ".env").stat().st_mode), 0o600)
+        self.assert_private_file(self.root / ".env")
 
     def test_settings_persist_and_reject_secret_fields(self) -> None:
         store = ConfigStore(self.root)
@@ -191,6 +236,7 @@ class ConfigStoreTests(unittest.TestCase):
         )
         self.assertEqual(update_response.status, 200)
         self.assertEqual(ConfigStore(self.root).load_settings()["target_lang"], "en")
+        self.assert_private_file(store.settings_path)
 
         secret_response = asyncio.run(
             asgi_request(

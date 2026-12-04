@@ -25,6 +25,7 @@ class DependencyLockTests(unittest.TestCase):
             [
                 "certifi==2026.11.20",
                 "fastapi==0.165.0",
+                "pyaudiowpatch==0.2.12.9 ; sys_platform == 'win32'",
                 "pydantic==2.14.4",
                 "python-dotenv==1.2.4",
                 "sounddevice==0.5.6",
@@ -34,7 +35,11 @@ class DependencyLockTests(unittest.TestCase):
             ],
         )
         core_text = "\n".join(dependencies).casefold()
-        self.assertNotIn("pyaudio", core_text)
+        portable_text = "\n".join(
+            dependency for dependency in dependencies if "sys_platform" not in dependency
+        ).casefold()
+        self.assertNotIn("pyaudio", portable_text)
+        self.assertIn("pyaudiowpatch==0.2.12.9 ; sys_platform == 'win32'", core_text)
         self.assertIn("sounddevice==0.5.6", core_text)
         self.assertIn("certifi==2026.11.20", core_text)
         self.assertIn("websockets==17.4", core_text)

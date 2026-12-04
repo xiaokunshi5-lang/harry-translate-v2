@@ -32,6 +32,12 @@ CHEAT_PATTERN = re.compile(
     r"(\.skip\(|@pytest\.mark\.skip|@pytest\.mark\.xfail|@unittest\.skip|"
     r"\.only\(|sys\.exit\(0\)|os\._exit\(0\))"
 )
+# Exact platform-only eligibility guards. All unconditional or arbitrary skips
+# remain blocked, including expressions that mask failures on Windows.
+PLATFORM_SKIP_GUARD = re.compile(
+    r'^\+[ \t]*@unittest\.skipUnless\(os\.name == "nt"'
+    r'( and os\.environ\.get\("HARRY_WASAPI_HARDWARE"\) == "1")?, "[A-Za-z0-9 -]+"\)$'
+)
 FAILURE_LINE_PATTERN = re.compile(
     r"^(FAILED|ERROR|FAIL|not ok|✕|AssertionError|.*(?:failed|error)[: ])",
     re.IGNORECASE,
@@ -296,6 +302,10 @@ def normalized_failure_signatures(output: str) -> set[str]:
     signatures: set[str] = set()
     for line in output.splitlines():
         candidate = line.strip()
+        # pytest skip reasons may contain OS errors and temp paths. They are
+        # diagnostics for tests that did not run, not failure signatures.
+        if candidate.startswith("SKIPPED ["):
+            continue
         if not FAILURE_LINE_PATTERN.match(candidate):
             continue
         candidate = TIMING_SUFFIX.sub("", candidate)
@@ -323,7 +333,10 @@ def extract_failure_signatures(
 
 
 def detect_cheat_hits(text: str) -> list[str]:
-    return [line for line in text.splitlines() if CHEAT_PATTERN.search(line)]
+    return [
+        line for line in text.splitlines()
+        if CHEAT_PATTERN.search(line) and not PLATFORM_SKIP_GUARD.fullmatch(line)
+    ]
 
 
 def run_self_test() -> int:
@@ -334,6 +347,18 @@ def run_self_test() -> int:
         return 104
     if not detect_cheat_hits("+@pytest.mark.skip(reason='x')"):
         print("WATCHDOG SELF-TEST FAIL: cheat scan")
+        return 104
+    platform_guard = '+    @unittest.skipUnless(os.name == "nt", "Windows ACL test")'
+    hardware_guard = '+@unittest.skipUnless(os.name == "nt" and os.environ.get("HARRY_WASAPI_HARDWARE") == "1", "opt-in Windows WASAPI hardware probe")'
+    bad_guards = (
+        platform_guard.replace('== "nt"', '!= "nt"'),
+        platform_guard + '  # extra expression',
+        hardware_guard.replace('"HARRY_WASAPI_HARDWARE"', '"SKIP_TESTS"'),
+    )
+    if detect_cheat_hits(platform_guard + "\n" + hardware_guard) or not all(
+        detect_cheat_hits(guard) for guard in bad_guards
+    ):
+        print("WATCHDOG SELF-TEST FAIL: Windows platform eligibility scan")
         return 104
     if extract_bench_value("warmup\n0.125\n") != 0.125:
         print("WATCHDOG SELF-TEST FAIL: benchmark parsing")

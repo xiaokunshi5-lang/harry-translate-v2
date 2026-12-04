@@ -2,6 +2,8 @@
 
 pub mod sidecar;
 pub mod windows;
+#[cfg(windows)]
+pub mod windows_job;
 
 use parking_lot::Mutex;
 use sidecar::PythonSidecarManager;
@@ -36,14 +38,39 @@ fn resolve_project_root() -> PathBuf {
             return root.to_path_buf();
         }
     }
-    let home = std::env::var_os("HOME")
+    #[cfg(windows)]
+    return windows_project_root();
+    #[cfg(not(windows))]
+    {
+        let home = std::env::var_os("HOME")
+            .map(PathBuf::from)
+            .unwrap_or_else(|| PathBuf::from("."));
+        let app_data = home
+            .join("Library")
+            .join("Application Support")
+            .join("HARRY Translate");
+        let _ = std::fs::create_dir_all(&app_data);
+        app_data
+    }
+}
+
+#[cfg(windows)]
+fn windows_project_root() -> PathBuf {
+    let local_data = std::env::var_os("LOCALAPPDATA")
         .map(PathBuf::from)
-        .unwrap_or_else(|| PathBuf::from("."));
-    let app_data = home
-        .join("Library")
-        .join("Application Support")
-        .join("HARRY Translate");
-    let _ = std::fs::create_dir_all(&app_data);
+        .filter(|path| path.is_absolute())
+        .or_else(|| {
+            std::env::var_os("USERPROFILE")
+                .map(PathBuf::from)
+                .filter(|path| path.is_absolute())
+                .map(|path| path.join("AppData").join("Local"))
+        })
+        .unwrap_or_else(std::env::temp_dir);
+    // NSIS uses "HARRY Translate" for its default install directory.
+    let app_data = local_data.join("HARRY Translate Data");
+    if let Err(error) = std::fs::create_dir_all(&app_data) {
+        tracing::error!("could not initialize Windows application data: {error}");
+    }
     app_data
 }
 
@@ -139,15 +166,17 @@ pub fn run() {
     let sidecar_for_setup = Arc::clone(&sidecar);
     let sidecar_for_events = Arc::clone(&sidecar);
 
-    let app = tauri::Builder::default()
-        .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
+    let builder =
+        tauri::Builder::default().plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
             if should_open_settings() {
                 if let Err(error) = show_and_focus_settings_window(app) {
                     tracing::warn!("secondary launch could not show settings window: {error}");
                 }
             }
-        }))
-        .plugin(tauri_nspanel::init())
+        }));
+    #[cfg(target_os = "macos")]
+    let builder = builder.plugin(tauri_nspanel::init());
+    let app = builder
         .plugin(tauri_plugin_opener::init())
         .menu(build_app_menu)
         .on_menu_event(handle_app_menu_event)

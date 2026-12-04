@@ -140,9 +140,15 @@ def combine_checksums(directory: Path) -> Path:
 def collect_windows(dist: Path, output: Path, tag: str) -> list[Path]:
     version = read_version()
     suffix = round_suffix(tag)
-    nsis_dir = ROOT / "src-tauri" / "target" / WINDOWS_TARGET / "release" / "bundle" / "nsis"
-    installer = newest(list(nsis_dir.glob("*.exe")), "Windows NSIS installer")
-    portable = newest(list(dist.glob("*.zip")), "Windows portable ZIP")
+    target_dir = ROOT / os.environ.get("CARGO_TARGET_DIR", "src-tauri/target")
+    nsis_dir = target_dir / WINDOWS_TARGET / "release" / "bundle" / "nsis"
+    installer = newest(
+        list(nsis_dir.glob(f"*_{version}_x64-setup.exe")),
+        f"Windows NSIS installer for {version} in {nsis_dir}",
+    )
+    portable = dist / f"HARRY.Translate_{version}_x64-portable.zip"
+    if not portable.is_file():
+        raise SystemExit(f"ERROR: Windows portable ZIP not found: {portable}")
 
     installer_destination = output / f"HARRY.Translate_{version}_x64{suffix}-setup.exe"
     portable_destination = output / f"HARRY.Translate_{version}_x64{suffix}-portable.zip"

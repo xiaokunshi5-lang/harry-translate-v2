@@ -216,6 +216,7 @@ export interface AudioDevice {
   index?: number;
   channels?: number;
   default_samplerate?: number;
+  is_loopback?: boolean;
 }
 
 export interface HealthResponse {

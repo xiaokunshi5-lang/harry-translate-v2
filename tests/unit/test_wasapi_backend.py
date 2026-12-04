@@ -1,0 +1,370 @@
+"""WASAPI native-rate conversion, callback contract, and recovery tests."""
+
+from __future__ import annotations
+
+import array
+import math
+import time
+import types
+import unittest
+from typing import Any
+from unittest.mock import patch
+
+from app.audio import backend, wasapi
+from app.audio.device_probe import probe_system_audio
+from app.audio.wasapi_probe import _mono_samples, _tone_pcm, goertzel_power
+
+
+def device_info(
+    index: int,
+    name: str,
+    *,
+    channels: int = 2,
+    rate: float = 48_000.0,
+    loopback: bool = False,
+    outputs: int = 0,
+) -> dict[str, Any]:
+    return {
+        "index": index,
+        "name": name,
+        "hostApi": 2,
+        "maxInputChannels": channels,
+        "maxOutputChannels": outputs,
+        "defaultSampleRate": rate,
+        "isLoopbackDevice": loopback,
+    }
+
+
+class FakeStream:
+    def __init__(self, kwargs: dict[str, Any]) -> None:
+        self.kwargs = kwargs
+        self.active = True
+        self.closed = False
+        self.stopped = False
+        self.read_calls: list[int] = []
+
+    def is_active(self) -> bool:
+        return self.active
+
+    def start_stream(self) -> None:
+        self.active = True
+
+    def stop_stream(self) -> None:
+        self.active = False
+        self.stopped = True
+
+    def close(self) -> None:
+        self.closed = True
+        self.active = False
+
+    def read(self, frames: int, exception_on_overflow: bool = False) -> bytes:
+        self.read_calls.append(int(frames))
+        channels = int(self.kwargs["channels"])
+        return b"\x00\x00" * (int(frames) * channels)
+
+    def emit(self, raw_pcm: bytes, frame_count: int) -> tuple[None, int] | None:
+        callback = self.kwargs.get("stream_callback")
+        if callback is None:
+            return None
+        return callback(raw_pcm, frame_count, None, 0)
+
+
+class FakeAudio:
+    def __init__(
+        self,
+        devices: dict[int, dict[str, Any]],
+        *,
+        default_input: int = 20,
+        default_loopback: int = 22,
+        default_output: int = 16,
+    ) -> None:
+        self.devices = devices
+        self.default_input = default_input
+        self.default_loopback = default_loopback
+        self.default_output = default_output
+        self.open_calls: list[dict[str, Any]] = []
+        self.streams: list[FakeStream] = []
+        self.terminated = 0
+        self.fail_open_times = 0
+
+    def get_device_info_generator_by_host_api(self, **_kwargs: Any):
+        return iter(list(self.devices.values()))
+
+    def get_device_info_by_index(self, index: int) -> dict[str, Any]:
+        return self.devices[index]
+
+    def get_default_wasapi_device(self, *, d_out: bool = False, d_in: bool = False):
+        if d_out:
+            return self.devices[self.default_output]
+        return self.devices[self.default_input]
+
+    def get_default_wasapi_loopback(self) -> dict[str, Any]:
+        return self.devices[self.default_loopback]
+
+    def get_host_api_info_by_type(self, _host_api_type: int) -> dict[str, int]:
+        return {"index": 2}
+
+    def get_device_count(self) -> int:
+        return len(self.devices)
+
+    def open(self, **kwargs: Any) -> FakeStream:
+        self.open_calls.append(kwargs)
+        if self.fail_open_times > 0:
+            self.fail_open_times -= 1
+            raise OSError("Invalid device")
+        stream = FakeStream(kwargs)
+        self.streams.append(stream)
+        return stream
+
+    def terminate(self) -> None:
+        self.terminated += 1
+
+
+def make_module(audio: FakeAudio) -> types.SimpleNamespace:
+    return types.SimpleNamespace(
+        PyAudio=lambda: audio,
+        paInt16=8,
+        paContinue=0,
+        paAbort=2,
+        paWASAPI=13,
+    )
+
+
+def base_devices() -> dict[int, dict[str, Any]]:
+    return {
+        16: device_info(16, "Speaker (Realtek)", channels=0, outputs=2),
+        18: device_info(18, "麦克风 (WO Mic Device)", channels=1),
+        20: device_info(20, "阵列麦克风 (AMD Audio Device)", channels=2),
+        22: device_info(22, "Speaker (Realtek) [Loopback]", loopback=True),
+    }
+
+
+class WasapiBackendTests(unittest.TestCase):
+    def make_backend(self, audio: FakeAudio) -> wasapi.WasapiBackend:
+        return wasapi.WasapiBackend(module=make_module(audio))
+
+    def test_device_listing_marks_loopback_and_native_contract(self) -> None:
+        audio = FakeAudio(base_devices())
+        candidate = self.make_backend(audio)
+        devices = candidate.list_input_devices()
+
+        self.assertEqual([device.index for device in devices], [18, 20, 22])
+        self.assertFalse(devices[0].is_loopback)
+        self.assertTrue(devices[-1].is_loopback)
+        self.assertEqual(devices[-1].max_input_channels, 2)
+        self.assertEqual(devices[-1].default_samplerate, 48_000.0)
+        self.assertEqual(candidate.default_loopback_device().index, 22)
+        self.assertEqual(candidate.preferred_input_device().index, 20)
+        candidate.close()
+
+    def test_open_uses_native_rate_and_emits_exact_50ms_frames(self) -> None:
+        audio = FakeAudio(base_devices())
+        candidate = self.make_backend(audio)
+        frames: list[bytes] = []
+        candidate.open_stream(device=22, callback=frames.append)
+
+        opened = audio.open_calls[-1]
+        self.assertEqual(opened["rate"], 48_000)
+        self.assertEqual(opened["channels"], 2)
+        self.assertEqual(opened["input_device_index"], 22)
+        self.assertEqual(opened["frames_per_buffer"], 2_400)
+        self.assertEqual(opened["stream_callback"], candidate._on_audio)
+
+        raw = array.array("h", [1000] * (2_400 * 2)).tobytes()
+        stream = audio.streams[-1]
+        self.assertEqual(stream.emit(raw, 2_400), (None, 0))
+        self.assertEqual(len(frames), 1)
+        self.assertEqual(len(frames[0]), 1_600)
+        self.assertEqual(len(frames[0]) // 2, 800)
+
+        candidate.close()
+        self.assertTrue(stream.closed)
+        self.assertEqual(audio.terminated, 1)
+
+    def test_44100_native_rate_still_emits_exact_50ms_frames(self) -> None:
+        devices = base_devices()
+        devices[22] = device_info(22, "Speaker [Loopback]", rate=44_100.0, loopback=True)
+        audio = FakeAudio(devices)
+        candidate = self.make_backend(audio)
+        frames: list[bytes] = []
+        candidate.open_stream(device=22, callback=frames.append)
+
+        self.assertEqual(audio.open_calls[-1]["rate"], 44_100)
+        raw = array.array("h", [500] * (2_205 * 2)).tobytes()
+        audio.streams[-1].emit(raw, 2_205)
+        self.assertEqual(len(frames), 1)
+        self.assertEqual(len(frames[0]), 1_600)
+
+        candidate.close()
+
+    def test_rebuild_re_enumerates_closes_old_stream_and_opens_new_index(self) -> None:
+        audio = FakeAudio(base_devices())
+        candidate = self.make_backend(audio)
+        candidate.open_stream(device=22, callback=lambda _pcm: None)
+        old_stream = audio.streams[-1]
+
+        candidate._stop_event.set()
+        if candidate._watchdog is not None:
+            candidate._watchdog.join(timeout=1.0)
+        candidate._watchdog = None
+        candidate._stop_event.clear()
+
+        del audio.devices[22]
+        audio.devices[23] = device_info(
+            23,
+            "Speaker (Realtek) [Loopback]",
+            loopback=True,
+        )
+        audio.default_loopback = 23
+        old_stream.active = False
+
+        self.assertTrue(candidate._recover_until_ready())
+        self.assertEqual(candidate.rebuild_count, 1)
+        self.assertTrue(old_stream.closed)
+        self.assertEqual(audio.open_calls[-1]["input_device_index"], 23)
+        self.assertTrue(candidate.is_active())
+
+        candidate.close()
+
+    def test_close_is_user_stop_and_disables_rebuild(self) -> None:
+        audio = FakeAudio(base_devices())
+        candidate = self.make_backend(audio)
+        candidate.open_stream(device=22, callback=lambda _pcm: None)
+        stream = audio.streams[-1]
+        candidate.close()
+
+        self.assertTrue(candidate._closed)
+        self.assertTrue(candidate._stop_event.is_set())
+        self.assertFalse(candidate._rebuild_once())
+        stream.active = False
+        opens = len(audio.open_calls)
+        time.sleep(0.4)
+        self.assertEqual(len(audio.open_calls), opens)
+        candidate.close()
+
+    def test_blocking_read_returns_exact_requested_frames(self) -> None:
+        audio = FakeAudio(base_devices())
+        candidate = self.make_backend(audio)
+        candidate.open_stream(device=22)
+
+        first = candidate.read(800)
+        second = candidate.read(10)
+        self.assertEqual(len(first), 1_600)
+        self.assertEqual(len(second), 20)
+        self.assertTrue(audio.streams[-1].read_calls)
+        candidate.close()
+
+    def test_callback_stream_rejects_blocking_read(self) -> None:
+        audio = FakeAudio(base_devices())
+        candidate = self.make_backend(audio)
+        candidate.open_stream(device=22, callback=lambda _pcm: None)
+        with self.assertRaises(Exception) as raised:
+            candidate.read(800)
+        self.assertEqual(getattr(raised.exception, "code", None), "wasapi_callback_mode")
+        candidate.close()
+
+    def test_probe_closes_backend_after_listing(self) -> None:
+        class FakeProbeBackend:
+            name = "wasapi"
+            closed = False
+
+            @staticmethod
+            def list_input_devices() -> list[backend.AudioDeviceInfo]:
+                return [
+                    backend.AudioDeviceInfo(22, "Speaker [Loopback]", 2, 48_000.0, True)
+                ]
+
+            def close(self) -> None:
+                self.closed = True
+
+        fake = FakeProbeBackend()
+        with patch("app.audio.device_probe.create_audio_backend", return_value=fake):
+            result = probe_system_audio()
+        self.assertTrue(result.loopback_available)
+        self.assertTrue(fake.closed)
+
+    def test_shared_audio_refcount_keeps_second_stream_alive(self) -> None:
+        wasapi._reset_shared_audio_for_tests()
+        audio = FakeAudio(base_devices())
+        calls = {"count": 0}
+
+        def make_audio() -> FakeAudio:
+            calls["count"] += 1
+            return audio
+
+        module = types.SimpleNamespace(
+            PyAudio=make_audio,
+            paInt16=8,
+            paContinue=0,
+            paAbort=2,
+            paWASAPI=13,
+        )
+        first = wasapi.WasapiBackend(module=module, shared_audio=True)
+        second = wasapi.WasapiBackend(module=module, shared_audio=True)
+        try:
+            first._ensure_audio()
+            second._ensure_audio()
+            self.assertEqual(calls["count"], 1)
+            first.close()
+            self.assertEqual(audio.terminated, 0)
+            second.close()
+            self.assertEqual(audio.terminated, 1)
+        finally:
+            wasapi._reset_shared_audio_for_tests()
+
+
+class WasapiFactoryTests(unittest.TestCase):
+    def test_availability_uses_pyaudio_type_without_opening_hardware(self) -> None:
+        class PatchedPyAudio:
+            def __init__(self) -> None:
+                raise AssertionError("capability checks should not instantiate PyAudio")
+
+            def get_default_wasapi_loopback(self) -> None:
+                pass
+
+            def get_loopback_device_info_generator(self) -> None:
+                pass
+
+        module = types.SimpleNamespace(PyAudio=PatchedPyAudio)
+        self.assertTrue(wasapi.WasapiBackend(module=module).is_available())
+        self.assertFalse(wasapi.WasapiBackend(module=types.SimpleNamespace(PyAudio=object)).is_available())
+
+    def test_auto_factory_prefers_wasapi_on_windows(self) -> None:
+        with (
+            patch.object(backend, "IS_WINDOWS", True),
+            patch("app.audio.wasapi.WasapiBackend") as wasapi_class,
+        ):
+            wasapi_class.return_value.is_available.return_value = True
+            selected = backend.create_audio_backend("auto")
+        self.assertIs(selected, wasapi_class.return_value)
+
+    def test_explicit_wasapi_on_non_windows_is_structured(self) -> None:
+        with patch.object(backend, "IS_WINDOWS", False):
+            with self.assertRaises(backend.AudioDeviceError) as raised:
+                backend.create_audio_backend("wasapi")
+        self.assertEqual(raised.exception.code, "wasapi_unavailable")
+        self.assertIn("Windows", raised.exception.message)
+
+
+class WasapiProbeMathTests(unittest.TestCase):
+    def test_goertzel_detects_440_hz_tone(self) -> None:
+        rate = 16_000
+        samples = [
+            math.sin(2.0 * math.pi * 440.0 * index / rate)
+            for index in range(rate // 5)
+        ]
+        power = goertzel_power(samples, 440.0, rate)
+        lower = goertzel_power(samples, 430.0, rate)
+        upper = goertzel_power(samples, 450.0, rate)
+        self.assertGreater(power, max(lower, upper) * 5.0)
+
+    def test_synthetic_tone_has_native_stereo_layout(self) -> None:
+        raw = _tone_pcm(440.0, 48_000, 2, 0.05, 0.08)
+        self.assertEqual(len(raw), 2_400 * 2 * 2)
+        mono = _mono_samples(raw, 2)
+        self.assertEqual(len(mono), 2_400)
+        self.assertGreater(max(abs(value) for value in mono), 1_000)
+
+
+if __name__ == "__main__":
+    unittest.main()
