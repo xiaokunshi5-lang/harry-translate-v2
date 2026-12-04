@@ -12,6 +12,7 @@ import time
 import tomllib
 import tracemalloc
 from collections import deque
+from collections.abc import Callable
 from functools import partial
 from pathlib import Path
 from typing import Any
@@ -209,6 +210,16 @@ def test_bounded_cleaner_matches_full_history_reference_semantics() -> None:
 
 
 def test_thousand_card_session_converges_with_bounded_cleaner_state() -> None:
+    # Windows CPU accounting ticks can contribute more than 20% of a batch.
+    # Use high-resolution elapsed time and a median to limit scheduler outliers.
+    on_windows = sys.platform == "win32"
+    batch_clock_ns = time.perf_counter_ns if on_windows else time.process_time_ns
+    ratios = [_run_thousand_card_soak(batch_clock_ns) for _ in range(5 if on_windows else 1)]
+
+    assert statistics.median(ratios) <= MAX_TAIL_HEAD_RATIO, f"batch ratios: {ratios}"
+
+
+def _run_thousand_card_soak(batch_clock_ns: Callable[[], int]) -> float:
     store = GlossaryStore(ROOT)
     cleaner = SingleSessionCleaner()
     cards: deque[dict[str, Any]] = deque(maxlen=MAX_CARDS)
@@ -223,9 +234,9 @@ def test_thousand_card_session_converges_with_bounded_cleaner_state() -> None:
     try:
         for index in range(1, 2001):
             if index == 1:
-                head_batch_started = time.process_time_ns()
+                head_batch_started = batch_clock_ns()
             elif index == 1901:
-                tail_batch_started = time.process_time_ns()
+                tail_batch_started = batch_clock_ns()
             source = (
                 "Well um we discuss Jensen Huang and the model architecture "
                 f"again in sentence {index}."
@@ -270,13 +281,13 @@ def test_thousand_card_session_converges_with_bounded_cleaner_state() -> None:
                 )
             if index == 100:
                 head_batch_ms = (
-                    (time.process_time_ns() - head_batch_started)
+                    (batch_clock_ns() - head_batch_started)
                     / 1_000_000
                     / 100
                 )
             elif index == 2000:
                 tail_batch_ms = (
-                    (time.process_time_ns() - tail_batch_started)
+                    (batch_clock_ns() - tail_batch_started)
                     / 1_000_000
                     / 100
                 )
@@ -311,9 +322,9 @@ def test_thousand_card_session_converges_with_bounded_cleaner_state() -> None:
         f"head_ms={head_ms:.6f} tail_ms={tail_ms:.6f} ratio={ratio:.3f} "
         f"memory_growth_kib={memory_growth / 1024:.1f} peak_kib={peak / 1024:.1f}"
     )
-    assert ratio <= MAX_TAIL_HEAD_RATIO
     assert memory_growth <= 128 * 1024
     assert memory_at_2000 <= memory_at_1000 * 1.25
+    return ratio
 
 
 def test_single_window_ws_soak_degrade_and_finish_boundaries() -> None:

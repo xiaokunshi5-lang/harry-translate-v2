@@ -34,7 +34,9 @@
 - 全量 Python 测试：257 passed、41 failed。全量结果不是 Windows 发布门禁；失败详情必须逐项分类，不能笼统忽略，也不能归咎于本轮跨平台锁改动。
 - 未执行 Tauri Windows 编译、WebView2/Win32 验收、WASAPI 真设备验收、NSIS/便携包或 Windows 10/11 安装卸载验收。
 
-## 推荐实施顺序
+## 首次审计提出的技术建议
+
+实施与验收顺序以 R01–R17 七阶段和 ADR-027 为准。
 
 1. 拆分 Tauri 组合根与平台能力：共享命令/状态接口，macOS 和 Windows 分别实现原生窗口、托盘、退出与应用数据路径；给 Windows 增加明确 config、依赖和构建目标。先让空音频的 Windows 桌面垂直切片能干净构建、启动、退出。
 2. 建立平台 I/O 层：Windows 用户数据目录、ACL、原子写、进程/锁语义；删除业务模块对 OS API 的直接假设。
@@ -75,6 +77,16 @@ Windows 11 x64（26200）、Python 3.12.10、Windows PowerShell 5.1。
 | POSIX 回滚入口 | 4 | Windows `CreateProcess` 直启 `.sh` 失败，Windows 自己的 PowerShell／CMD 回滚已通过验证器。 |
 | V1 兼容夹具 | 1 | 硬编码 `.venv/bin/python`，需在 legacy 门禁中按运行环境配置。 |
 | 桌面宿主 Rust 检查 | 1 | x64 MSVC `cargo check` 实际失败，见下方实测编译错误。 |
+
+### R17 长会话计时复查
+
+Windows 11 x64 上，`process_time_ns()` 的实测最小非零增量为
+15.625 ms。即使首尾各累计 100 条，一次增量也会令 0.625 ms/条变成
+0.78125 ms/条，使比值从 1.00 变为 1.25。旧测试在 10 次独立重跑中
+复现 1 次。改用高分辨率墙钟后，单次样本仍会受调度波动影响。
+Windows 现在采集 5 次独立的 2,000 条长会话，按配对首尾比值的中位数
+判定，门槛仍为 1.2。每次运行都检查卡片和内存断言。macOS 的 CPU
+计时方式和采样次数保持原样。
 
 ### 仍阻断 Windows 桌面交付
 

@@ -16,5 +16,12 @@ The scope of this stage is rollback, repository and watchdog gates, and
 Sidecar regressions. Native Windows desktop, WASAPI hardware, application ACLs
 and installation are scheduled in the later R01-R17 stages.
 
+The shared soak again showed a false failure from the Windows CPU timer's
+15.625 ms steps. The Windows test records five independent sessions with a
+high-resolution elapsed clock and checks the median of the five tail/head
+ratios against 1.2. Each session still covers 2,000 sentences and checks
+card history and retained memory. The macOS measurement remains a single
+CPU-time sample.
+
 See the [staged verification workflow](../../workflows/WINDOWS_STAGE_VALIDATION_WORKFLOW.md)
 and [backend audit](../../WINDOWS_BACKEND_AUDIT.md).
