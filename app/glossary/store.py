@@ -14,6 +14,7 @@ from pathlib import Path
 from typing import Any
 
 from app.glossary.engine import GlossaryEngine, normalize_bucket_and_lang
+from app.secure_io import secure_file
 
 CATEGORIES = (
     "asr_fixes",
@@ -821,6 +822,9 @@ class GlossaryStore:
         lock_fd = os.open(lock_path, os.O_CREAT | os.O_RDWR, 0o600)
         temp_name = ""
         try:
+            # ``0o600`` is advisory on POSIX but a no-op for Windows DACLs.
+            # Apply the shared private-file contract to the no-data mutex too.
+            secure_file(lock_path, 0o600)
             if os.fstat(lock_fd).st_size == 0:
                 os.write(lock_fd, b"\0")
             _acquire_file_lock(lock_fd)
@@ -835,6 +839,12 @@ class GlossaryStore:
                     delete=False,
                 ) as handle:
                     temp_name = handle.name
+                    # Secure the inherited, empty temp file before writing
+                    # user-defined glossary content.  Preserve an explicit
+                    # LocalSystem ACE from an existing config when present,
+                    # matching ``secure_io.atomic_write_text``.
+                    template = self._config_path if self._config_path.is_file() else None
+                    secure_file(temp_name, 0o600, acl_template=template)
                     json.dump(data, handle, ensure_ascii=False, indent=2)
                     handle.write("\n")
                     handle.flush()
