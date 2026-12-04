@@ -56,7 +56,7 @@ if IS_WINDOWS:  # pragma: no cover - Windows-only COM interop
         "A95664D2-9614-4F35-A746-DE8DB63617E6"
     ).bytes_le
     _PKEY_DEVICE_FRIENDLY_NAME = (
-        uuid.UUID("a45c254e-df1c-4efd-8020-67d146a850e0").bytes_le
+        uuid.UUID("A45C254E-DF1C-4EFD-8020-67D146A850E0").bytes_le
         + (14).to_bytes(4, "little")
     )
 
