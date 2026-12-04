@@ -60,6 +60,19 @@ class StageValidationPackageTests(unittest.TestCase):
             with self.subTest(path=path.name):
                 self.assertNotIn(needle, text)
 
+    def test_windows_validator_requires_x64_and_tracked_protected_changes(self) -> None:
+        text = (VALIDATION_DIR / "validate-stage.ps1").read_text(encoding="utf-8")
+        for token in (
+            "Get-HostArchitecture",
+            'Assert-Condition ($Architecture -eq "AMD64")',
+            ".agents\\tracked.txt",
+            "scripts\\tracked.txt",
+            "glossary_bank\\tracked.json",
+            "unlisted package file",
+        ):
+            with self.subTest(token=token):
+                self.assertIn(token, text)
+
 
 if __name__ == "__main__":
     unittest.main()

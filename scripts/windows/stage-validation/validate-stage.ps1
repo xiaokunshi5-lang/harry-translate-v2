@@ -11,6 +11,7 @@ $Overall = "PASS"
 $ExitCode = 0
 $WorkRoot = ""
 $metadata = $null
+$Architecture = ""
 
 function Add-Case {
     param(
@@ -69,6 +70,7 @@ function Assert-Condition {
 
 function Test-Checksums {
     $root = (Resolve-Path -LiteralPath $PackageRoot).Path
+    $listed = @{}
     foreach ($line in Get-Content -LiteralPath $ChecksumPath -Encoding UTF8) {
         if ([string]::IsNullOrWhiteSpace($line)) {
             continue
@@ -79,6 +81,8 @@ function Test-Checksums {
         if ([System.IO.Path]::IsPathRooted($relative) -or $relative.Contains("..")) {
             throw "unsafe checksum path"
         }
+        $normalized = $relative.Replace("\", "/")
+        $listed[$normalized] = $true
         $path = (Resolve-Path -LiteralPath (Join-Path $root $relative)).Path
         if (-not $path.StartsWith($root, [System.StringComparison]::OrdinalIgnoreCase)) {
             throw "checksum path escaped the package"
@@ -87,6 +91,13 @@ function Test-Checksums {
         if ($actual -ne $match.Groups[1].Value.ToLowerInvariant()) {
             throw "artifact hash mismatch"
         }
+    }
+    foreach ($file in Get-ChildItem -LiteralPath $root -Recurse -File) {
+        $relative = $file.FullName.Substring($root.Length).TrimStart("\", "/").Replace("\", "/")
+        if ($relative -eq "SHA256SUMS.txt") {
+            continue
+        }
+        Assert-Condition $listed.ContainsKey($relative) "unlisted package file: $relative"
     }
 }
 
@@ -139,6 +150,23 @@ function Find-Python312 {
     return $null
 }
 
+function Get-HostArchitecture {
+    $value = $env:PROCESSOR_ARCHITECTURE
+    if ([string]::IsNullOrWhiteSpace($value)) {
+        $value = $env:PROCESSOR_ARCHITEW6432
+    }
+    if (-not [string]::IsNullOrWhiteSpace($value)) {
+        return $value.ToUpperInvariant()
+    }
+    $processor = Get-CimInstance Win32_Processor -ErrorAction Stop | Select-Object -First 1
+    switch ([int]$processor.Architecture) {
+        0 { return "X86" }
+        9 { return "AMD64" }
+        12 { return "ARM64" }
+        default { return "UNKNOWN" }
+    }
+}
+
 function Initialize-TestRepo {
     $root = Join-Path $WorkRoot "repo"
     New-Item -ItemType Directory -Path $root -Force | Out-Null
@@ -149,7 +177,17 @@ function Initialize-TestRepo {
     New-Item -ItemType Directory -Path $scripts -Force | Out-Null
     Copy-Item -LiteralPath (Join-Path $PackageRoot "files\rollback.ps1") -Destination (Join-Path $scripts "rollback.ps1")
     Copy-Item -LiteralPath (Join-Path $PackageRoot "files\rollback.bat") -Destination (Join-Path $scripts "rollback.bat")
-    Set-Content -LiteralPath (Join-Path $root "tracked.txt") -Value "C1" -Encoding ASCII
+    $tracked = [ordered]@{
+        ".agents\tracked.txt" = "agent-c1"
+        "scripts\tracked.txt" = "script-c1"
+        "glossary_bank\tracked.json" = "{`"version`":1}"
+        "tracked.txt" = "C1"
+    }
+    foreach ($relative in $tracked.Keys) {
+        $path = Join-Path $root $relative
+        New-Item -ItemType Directory -Path (Split-Path -Parent $path) -Force | Out-Null
+        Set-Content -LiteralPath $path -Value $tracked[$relative] -Encoding UTF8
+    }
     Invoke-Git -WorkingDirectory $root -Arguments @("add", ".") | Out-Null
     Invoke-Git -WorkingDirectory $root -Arguments @("commit", "-q", "-m", "C1") | Out-Null
     Invoke-Git -WorkingDirectory $root -Arguments @("tag", "c1") | Out-Null
@@ -178,6 +216,14 @@ function Add-ProtectedAssets {
         New-Item -ItemType Directory -Path (Split-Path -Parent $path) -Force | Out-Null
         Set-Content -LiteralPath $path -Value $assets[$relative] -Encoding UTF8
     }
+    $trackedChanges = [ordered]@{
+        ".agents\tracked.txt" = "agent-dirty"
+        "scripts\tracked.txt" = "script-dirty"
+        "glossary_bank\tracked.json" = "{`"version`":2}"
+    }
+    foreach ($relative in $trackedChanges.Keys) {
+        Set-Content -LiteralPath (Join-Path $Repo $relative) -Value $trackedChanges[$relative] -Encoding UTF8
+    }
     Set-Content -LiteralPath (Join-Path $Repo "scratch.txt") -Value "remove" -Encoding ASCII
 }
 
@@ -193,6 +239,9 @@ function Assert-ProtectedAssets {
         "glossary_bank\custom.json" = "{}"
         "exports\note.md" = "note"
         "logs\runtime.log" = "log"
+        ".agents\tracked.txt" = "agent-dirty"
+        "scripts\tracked.txt" = "script-dirty"
+        "glossary_bank\tracked.json" = "{`"version`":2}"
     }
     foreach ($relative in $expected.Keys) {
         $path = Join-Path $Repo $relative
@@ -210,12 +259,14 @@ function ConvertTo-MarkdownCell {
 
 try {
     Assert-Condition ([Environment]::OSVersion.Platform -eq [PlatformID]::Win32NT) "validation must run on Windows"
+    $Architecture = Get-HostArchitecture
+    Assert-Condition ($Architecture -eq "AMD64") "validation requires Windows x64 (AMD64); found $Architecture"
     Assert-Condition (Test-Path -LiteralPath $MetadataPath -PathType Leaf) "missing BUILD-METADATA.json"
     Assert-Condition (Test-Path -LiteralPath $ChecksumPath -PathType Leaf) "missing SHA256SUMS.txt"
     $metadata = Get-Content -LiteralPath $MetadataPath -Raw | ConvertFrom-Json
     Assert-Condition ($metadata.stage -eq 1) "unexpected stage"
     Assert-Condition ([string]$metadata.source_commit -match '^[0-9a-f]{40}$') "invalid source commit"
-    Add-Case "S1-WIN-01" "Windows and metadata" "PASS" "Windows host; source $($metadata.source_commit.Substring(0, 12)); stage $($metadata.stage)"
+    Add-Case "S1-WIN-01" "Windows x64 and metadata" "PASS" "Windows AMD64 host; source $($metadata.source_commit.Substring(0, 12)); stage $($metadata.stage)"
 
     Test-Checksums
     Add-Case "S1-WIN-02" "Artifact integrity" "PASS" "All SHA256SUMS entries match"
@@ -237,7 +288,7 @@ try {
     $listed = Invoke-External -FilePath $env:ComSpec -Arguments @("/d", "/c", "scripts\rollback.bat --list") -WorkingDirectory $repo
     Assert-Condition ($listed.exit_code -eq 0) "CMD list failed"
     Assert-Condition ($listed.output.Contains("c1") -and $listed.output.Contains("c2")) "CMD list omitted tags"
-    Add-Case "S1-WIN-06" "CMD list" "PASS" "Tags and rescue branches are readable"
+    Add-Case "S1-WIN-06" "CMD list tags" "PASS" "c1 and c2 tags are readable"
 
     $before = (Invoke-Git -WorkingDirectory $repo -Arguments @("rev-parse", "HEAD")).Trim()
     Add-ProtectedAssets $repo
@@ -259,7 +310,7 @@ try {
     $branches = Invoke-Git -WorkingDirectory $repo -Arguments @("branch", "--list", "rescue/*")
     Assert-Condition ($branches.Contains("rescue/head_")) "rescue/head branch missing"
     Assert-Condition ($branches.Contains("rescue/wip_")) "rescue/wip branch missing"
-    Add-Case "S1-WIN-08" "Lossless rollback" "PASS" "c1 restored; protected assets intact; rescue branches created"
+    Add-Case "S1-WIN-08" "Lossless rollback" "PASS" "c1 restored; tracked and untracked protected changes intact; rescue branches created"
 
     $python = Find-Python312
     if ($null -eq $python) {
@@ -286,7 +337,7 @@ try {
     $reportLines.Add("## Environment")
     $reportLines.Add("")
     $reportLines.Add("- OS: $([Environment]::OSVersion.VersionString)")
-    $reportLines.Add("- Architecture: $env:PROCESSOR_ARCHITECTURE")
+    $reportLines.Add("- Architecture: $Architecture")
     $reportLines.Add("- PowerShell: $($PSVersionTable.PSVersion)")
     if ($null -eq $metadata) {
         $reportLines.Add("- Source commit: unavailable")
@@ -306,7 +357,21 @@ try {
     $reportLines.Add("")
     $reportLines.Add("This report contains no credentials, API keys, private hostnames or user-state files.")
     Set-Content -LiteralPath (Join-Path $ReportRoot "validation-report.md") -Value $reportLines -Encoding UTF8
-    $Results | ConvertTo-Json -Depth 4 | Set-Content -LiteralPath (Join-Path $ReportRoot "validation-results.json") -Encoding UTF8
+    $reportCommit = ""
+    if ($null -ne $metadata) {
+        $reportCommit = [string]$metadata.source_commit
+    }
+    $environment = [ordered]@{
+        result = $Overall
+        os = [Environment]::OSVersion.VersionString
+        architecture = $Architecture
+        powershell = [string]$PSVersionTable.PSVersion
+        source_commit = $reportCommit
+    }
+    [ordered]@{
+        environment = $environment
+        cases = $Results
+    } | ConvertTo-Json -Depth 6 | Set-Content -LiteralPath (Join-Path $ReportRoot "validation-results.json") -Encoding UTF8
     $reportZip = Join-Path ([System.IO.Path]::GetTempPath()) ("validation-report-" + [Guid]::NewGuid().ToString("N") + ".zip")
     Compress-Archive -Path (Join-Path $ReportRoot "*") -DestinationPath $reportZip -CompressionLevel Optimal
     $reportHash = (Get-FileHash -LiteralPath $reportZip -Algorithm SHA256).Hash.ToLowerInvariant()

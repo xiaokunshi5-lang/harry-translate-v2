@@ -19,14 +19,17 @@ Windows application release.
 3. Double-click `validate-stage.cmd`.
 4. Do not use an existing HARRY checkout; the script creates its own temporary
    Git repository and never modifies the extracted source files.
+5. The validator fails unless the host architecture is explicitly `AMD64`.
+6. The rollback case modifies tracked files under `.agents/`, `scripts/` and
+   `glossary_bank/`, then verifies those uncommitted changes survive rollback.
 
 Expected review time is 10 to 15 minutes.
 
 ## Result
 
 The script prints the generated report ZIP path and its SHA-256. Return the
-report ZIP through the private verification channel. Only the CASE summary and
-hashes belong in the public PR.
+original report ZIP, not only the extracted files, through the private
+verification channel. Only the CASE summary and hashes belong in the public PR.
 
 Exit codes:
 
