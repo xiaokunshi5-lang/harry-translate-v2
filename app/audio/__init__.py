@@ -10,6 +10,7 @@ from app.audio.backend import (
     create_audio_backend,
     is_loopback_device_name,
 )
+from app.audio.wasapi import PCM16MonoResampler, WasapiBackend
 from app.audio.pipeline import (
     AUDIOOP_BACKEND,
     AdaptiveFarFieldAGC,
@@ -38,8 +39,10 @@ __all__ = [
     "AudioDeviceInfo",
     "AudioPipeline",
     "CaptureFailure",
+    "PCM16MonoResampler",
     "PyAudioBackend",
     "SoundDeviceBackend",
+    "WasapiBackend",
     "calc_rms",
     "create_audio_backend",
     "downmix_to_mono",

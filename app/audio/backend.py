@@ -26,6 +26,17 @@ LOOPBACK_KEYWORDS = (
 MAC_PRIVACY_HINT = (
     "打开“系统设置 > 隐私与安全性 > 麦克风”，允许启动器访问麦克风后重试。"
 )
+WINDOWS_MIC_PRIVACY_HINT = (
+    "打开“设置 > 隐私和安全性 > 麦克风”，允许桌面应用访问麦克风后重试。"
+)
+WINDOWS_AUDIO_HINT = (
+    "检查 Windows 声音设置中的播放/录制设备，确认设备已启用且未被独占。"
+)
+IS_WINDOWS = os.name == "nt"
+
+
+def _default_audio_hint() -> str:
+    return WINDOWS_AUDIO_HINT if IS_WINDOWS else MAC_PRIVACY_HINT
 
 
 @dataclass(frozen=True, slots=True)
@@ -84,18 +95,18 @@ def _wrap_backend_error(
         hint = "执行 uv sync --frozen 安装锁定依赖后重试。"
     elif any(token in normalized for token in ("permission", "denied", "not allowed")):
         code = "mic_permission_denied"
-        message = "macOS 拒绝了麦克风访问"
-        hint = MAC_PRIVACY_HINT
+        message = "系统拒绝了麦克风访问"
+        hint = WINDOWS_MIC_PRIVACY_HINT if IS_WINDOWS else MAC_PRIVACY_HINT
     elif device is not None and any(
         token in normalized for token in ("invalid", "device", "sample rate", "channel")
     ):
         code = "invalid_audio_device"
         message = f"无法打开音频设备 {device}: {raw_message}"
-        hint = MAC_PRIVACY_HINT
+        hint = _default_audio_hint()
     else:
         code = "audio_stream_error"
         message = f"{backend_name} 音频流失败: {raw_message}"
-        hint = MAC_PRIVACY_HINT
+        hint = _default_audio_hint()
     return AudioDeviceError(code, message, hint)
 
 
@@ -415,6 +426,20 @@ def create_audio_backend(preferred: str = "auto") -> AudioCaptureBackend:
     if choice == "auto":
         choice = (os.environ.get("AUDIO_BACKEND") or "auto").strip().casefold()
 
+    if choice in {"auto", "wasapi"}:
+        if IS_WINDOWS:
+            from app.audio.wasapi import WasapiBackend
+
+            wasapi_backend = WasapiBackend()
+            if choice == "wasapi" or wasapi_backend.is_available():
+                return wasapi_backend
+        elif choice == "wasapi":
+            raise AudioDeviceError(
+                "wasapi_unavailable",
+                "WASAPI 音频后端仅支持 Windows",
+                "在 Windows 10/11 x64 上使用 PyAudioWPatch 采集回环音频。",
+            )
+
     sounddevice_backend = SoundDeviceBackend()
     pyaudio_backend = PyAudioBackend()
 
@@ -425,14 +450,14 @@ def create_audio_backend(preferred: str = "auto") -> AudioCaptureBackend:
         if choice == "pyaudio" or pyaudio_backend.is_available():
             return pyaudio_backend
 
-    if choice not in {"auto", "sounddevice", "pyaudio"}:
+    if choice not in {"auto", "wasapi", "sounddevice", "pyaudio"}:
         raise AudioDeviceError(
             "invalid_audio_backend",
             f"未知音频后端: {choice}",
-            "可选值为 auto、sounddevice 或 pyaudio。",
+            "可选值为 auto、wasapi、sounddevice 或 pyaudio。",
         )
     raise AudioDeviceError(
         "audio_backend_unavailable",
         "没有可用的音频采集后端",
-        "执行 uv sync --frozen 安装 sounddevice；仅兼容旧环境时才手动安装 PyAudio。",
+        "执行 uv sync --frozen 安装锁定依赖；Windows 回环需要 PyAudioWPatch。",
     )

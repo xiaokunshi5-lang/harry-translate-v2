@@ -147,7 +147,10 @@ class AudioBackendTests(unittest.TestCase):
 
     def test_auto_factory_prefers_mock_sounddevice(self) -> None:
         fake_sounddevice = types.SimpleNamespace()
-        with patch.dict(sys.modules, {"sounddevice": fake_sounddevice}):
+        with (
+            patch.object(backend, "IS_WINDOWS", False),
+            patch.dict(sys.modules, {"sounddevice": fake_sounddevice}),
+        ):
             selected = backend.create_audio_backend("auto")
         self.assertIsInstance(selected, backend.SoundDeviceBackend)
 

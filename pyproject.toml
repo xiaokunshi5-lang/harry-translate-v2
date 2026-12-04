@@ -6,6 +6,7 @@ requires-python = ">=3.12,<3.13"
 dependencies = [
     "certifi==2026.11.20",
     "fastapi==0.165.0",
+    "pyaudiowpatch==0.2.12.9 ; sys_platform == 'win32'",
     "pydantic==2.14.4",
     "python-dotenv==1.2.4",
     "sounddevice==0.5.6",

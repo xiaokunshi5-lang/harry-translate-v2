@@ -61,6 +61,7 @@ DEFAULT_RUNTIME_PORT_FILE = PROJECT_ROOT / ".agents" / "runtime_port"
 SERVICE_ID = "harry-translate-v2"
 OVERLAY_CONTROL_HOST = "127.0.0.1"
 SUPPORTED_PAGES = ("/", "/en", "/zh", "/split", "/settings", "/hud")
+IS_WINDOWS = os.name == "nt"
 OVERLAY_BINARY_CANDIDATES = (
     "src-tauri/target/debug/harry-translate-mac",
     "src-tauri/target/release/harry-translate-mac",
@@ -74,12 +75,16 @@ class PortBindingError(RuntimeError):
 
 
 class AudioRuntime:
-    """Open the microphone only while at least one subtitle client is active."""
+    """Open capture streams only while at least one subtitle client is active."""
 
     def __init__(self, manager: SessionManager) -> None:
         self.manager = manager
         self.pipeline = AudioPipeline()
+        self.system_pipeline = AudioPipeline()
         self.backend: Any | None = None
+        self.backends: list[Any] = []
+        self.last_system_error: AudioDeviceError | None = None
+        self.last_microphone_error: AudioDeviceError | None = None
         self._lock = threading.RLock()
         self._running = False
 
@@ -88,34 +93,114 @@ class AudioRuntime:
         with self._lock:
             return self._running
 
-    def _on_audio(self, raw_pcm: bytes) -> None:
-        for frame in self.pipeline.slice_pcm_frames(raw_pcm):
-            frame = self.pipeline.process_frame(
-                frame,
-                enable_agc=self.manager.audio_source != "system",
-            )
+    def _emit_frames(
+        self,
+        pipeline: AudioPipeline,
+        raw_pcm: bytes,
+        *,
+        enable_agc: bool,
+    ) -> None:
+        for frame in pipeline.slice_pcm_frames(raw_pcm):
+            frame = pipeline.process_frame(frame, enable_agc=enable_agc)
             for channel in SUPPORTED_CHANNELS:
                 self.manager.route_audio_frame(channel, frame)
+
+    def _on_audio(self, raw_pcm: bytes) -> None:
+        self._emit_frames(
+            self.pipeline,
+            raw_pcm,
+            enable_agc=self.manager.audio_source != "system",
+        )
+
+    def _on_microphone_audio(self, raw_pcm: bytes) -> None:
+        self._emit_frames(self.pipeline, raw_pcm, enable_agc=True)
+
+    def _on_system_audio(self, raw_pcm: bytes) -> None:
+        self._emit_frames(self.system_pipeline, raw_pcm, enable_agc=False)
+
+    def _start_windows_streams(self) -> None:
+        from app.audio.wasapi import WasapiBackend
+
+        mode = str(getattr(self.manager, "audio_source", "microphone") or "microphone")
+        plans: list[tuple[str, Any]] = []
+        if mode in {"microphone", "both"}:
+            plans.append(("microphone", self._on_microphone_audio))
+        if mode in {"system", "both"}:
+            plans.append(("system", self._on_system_audio))
+        if not plans:
+            plans.append(("microphone", self._on_microphone_audio))
+
+        opened: list[WasapiBackend] = []
+        errors: list[AudioDeviceError] = []
+        for source, callback in plans:
+            backend = WasapiBackend()
+            try:
+                if source == "system":
+                    device = backend.default_loopback_device()
+                else:
+                    device = backend.preferred_input_device()
+                backend.open_stream(device=device.index, callback=callback)
+            except Exception as error:
+                backend.close()
+                wrapped = (
+                    error
+                    if isinstance(error, AudioDeviceError)
+                    else AudioDeviceError(
+                        "audio_stream_error",
+                        f"{source} 音频流失败: {error}",
+                        "检查 Windows 声音设置后重试。",
+                    )
+                )
+                errors.append(wrapped)
+                if source == "system":
+                    self.last_system_error = wrapped
+                else:
+                    self.last_microphone_error = wrapped
+                continue
+            opened.append(backend)
+
+        if not opened:
+            if errors:
+                raise errors[0]
+            raise AudioDeviceError(
+                "audio_backend_unavailable",
+                "没有可用的音频采集设备",
+                "检查 Windows 麦克风与播放设备后重试。",
+            )
+        self.backends = opened
+        self.backend = opened[0]
+        self._running = True
 
     def start(self) -> bool:
         with self._lock:
             if self._running:
                 return True
-            backend = create_audio_backend("auto")
+            self.last_system_error = None
+            self.last_microphone_error = None
             try:
-                backend.open_stream(callback=self._on_audio)
+                if IS_WINDOWS:
+                    self._start_windows_streams()
+                else:
+                    backend = create_audio_backend("auto")
+                    backend.open_stream(callback=self._on_audio)
+                    self.backend = backend
+                    self.backends = [backend]
+                    self._running = True
             except Exception:
-                backend.close()
+                backends, self.backends = self.backends, []
+                self.backend = None
+                self._running = False
+                for backend in backends:
+                    backend.close()
                 raise
-            self.backend = backend
-            self._running = True
             return True
 
     def stop(self) -> None:
         with self._lock:
-            backend, self.backend = self.backend, None
+            backends, self.backends = self.backends, []
+            self.backend = None
             self._running = False
-        if backend is not None:
+        for backend in backends:
             backend.close()
 
 
