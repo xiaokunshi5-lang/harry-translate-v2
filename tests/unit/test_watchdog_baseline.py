@@ -50,6 +50,16 @@ def test_watchdog_accepts_bash_baseline_signatures(tmp_path, monkeypatch):
     watchdog_gate.run_gate_three(state)
 
 
+def test_windows_skip_diagnostic_does_not_hide_real_failures():
+    output = (
+        "SKIPPED [1] tests/unit/test_secure_io.py:235: symlink creation error: temp path\n"
+        "FAILED tests/unit/test_secure_io.py::test_private_acl\n"
+    )
+    assert watchdog_gate.normalized_failure_signatures(output) == {
+        "SIGNATURE:FAILED tests/unit/test_secure_io.py::test_private_acl",
+    }
+
+
 def test_watchdog_rejects_invalid_signature_encoding(tmp_path, monkeypatch):
     settings = make_baseline(tmp_path, monkeypatch, b"FAILED case_\xff\n")
     with pytest.raises(watchdog_gate.GateFailure, match="readable UTF-8") as failure:

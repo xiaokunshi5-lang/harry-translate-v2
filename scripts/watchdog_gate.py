@@ -302,6 +302,10 @@ def normalized_failure_signatures(output: str) -> set[str]:
     signatures: set[str] = set()
     for line in output.splitlines():
         candidate = line.strip()
+        # pytest skip reasons may contain OS errors and temp paths. They are
+        # diagnostics for tests that did not run, not failure signatures.
+        if candidate.startswith("SKIPPED ["):
+            continue
         if not FAILURE_LINE_PATTERN.match(candidate):
             continue
         candidate = TIMING_SUFFIX.sub("", candidate)
