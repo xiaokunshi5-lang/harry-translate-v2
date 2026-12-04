@@ -5,20 +5,27 @@
 //! and MIT `phuc-nt/my-translator` (`ExitRequested` cleanup).
 
 #[cfg(windows)]
-use crate::windows_job::JobObject;
+use crate::windows_job::{spawn_owned, JobObject};
 use parking_lot::Mutex;
 use serde::{Deserialize, Serialize};
 use std::io::{BufRead, BufReader, Read, Write};
 use std::net::{SocketAddr, TcpListener, TcpStream};
 use std::path::{Path, PathBuf};
-use std::process::{Child, Command, Stdio};
+use std::process::Command;
+#[cfg(not(windows))]
+use std::process::Stdio;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use std::thread;
 use std::time::{Duration, Instant};
 use tauri::Emitter;
 #[cfg(windows)]
-use {std::os::windows::process::CommandExt, tauri::Manager};
+use tauri::Manager;
+
+#[cfg(windows)]
+type ManagedChild = crate::windows_job::OwnedChild;
+#[cfg(not(windows))]
+type ManagedChild = std::process::Child;
 
 const HEALTH_TIMEOUT: Duration = Duration::from_secs(10);
 const FAST_HEALTH_INTERVAL: Duration = Duration::from_millis(25);
@@ -393,7 +400,7 @@ pub fn wait_for_health(port: u16, timeout: Duration) -> Result<(), SidecarError>
     Err(SidecarError::HealthTimeout(timeout))
 }
 
-fn wait_for_child_exit(child: &mut Child, timeout: Duration) -> bool {
+fn wait_for_child_exit(child: &mut ManagedChild, timeout: Duration) -> bool {
     let deadline = Instant::now() + timeout;
     while Instant::now() < deadline {
         if let Ok(Some(_)) = child.try_wait() {
@@ -416,37 +423,20 @@ fn send_http_shutdown(port: u16) {
 }
 
 #[cfg(windows)]
-fn spawn_owned_sidecar(command: &mut Command) -> Result<(Child, JobObject), SidecarError> {
-    let job = JobObject::new_kill_on_close().map_err(|error| {
-        SidecarError::SpawnFailed(format!("failed to create sidecar job object: {error}"))
-    })?;
-    let mut child = command
-        .spawn()
-        .map_err(|error| SidecarError::SpawnFailed(error.to_string()))?;
-    // Close the CreateProcess/AssignProcessToJobObject race: a bootloader that
-    // already exited owns nothing, and assigning a terminated process fails
-    // with ERROR_ACCESS_DENIED. Report the real condition instead of a job
-    // error so the caller can treat it as an early exit.
-    if let Ok(Some(status)) = child.try_wait() {
-        return Err(SidecarError::ExitedEarly(status.code()));
-    }
-    if let Err(error) = job.assign_child(&child) {
-        if let Ok(Some(status)) = child.try_wait() {
-            return Err(SidecarError::ExitedEarly(status.code()));
-        }
-        let _ = child.kill();
-        let _ = child.wait();
-        return Err(SidecarError::SpawnFailed(format!(
-            "failed to assign sidecar to job object: {error}"
-        )));
-    }
-    Ok((child, job))
+fn spawn_owned_sidecar(command: &mut Command) -> Result<(ManagedChild, JobObject), SidecarError> {
+    // `spawn_owned` creates the process atomically inside a kill-on-close job;
+    // there is no window between startup and job assignment.
+    spawn_owned(
+        command,
+        windows_sys::Win32::System::Threading::CREATE_NO_WINDOW,
+    )
+    .map_err(|error| SidecarError::SpawnFailed(error.to_string()))
 }
 
 pub struct PythonSidecarManager {
     project_root: PathBuf,
     resource_dir: Option<PathBuf>,
-    child: Arc<Mutex<Option<Child>>>,
+    child: Arc<Mutex<Option<ManagedChild>>>,
     endpoint: Arc<Mutex<Option<SidecarEndpoint>>>,
     shutting_down: Arc<AtomicBool>,
     owns_child: AtomicBool,
@@ -523,13 +513,13 @@ impl PythonSidecarManager {
             .args(&spec.args)
             .current_dir(&spec.cwd)
             .env("PYTHONUTF8", "1")
-            .env("PYTHONUNBUFFERED", "1")
+            .env("PYTHONUNBUFFERED", "1");
+        #[cfg(not(windows))]
+        command
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::inherit());
 
-        #[cfg(windows)]
-        command.creation_flags(windows_sys::Win32::System::Threading::CREATE_NO_WINDOW);
         #[cfg(windows)]
         let (mut child, job) = spawn_owned_sidecar(&mut command)?;
         #[cfg(not(windows))]
@@ -784,6 +774,13 @@ impl Drop for PythonSidecarManager {
 mod tests {
     use super::*;
 
+    #[cfg(windows)]
+    fn cmd_path() -> std::path::PathBuf {
+        std::env::var_os("COMSPEC")
+            .map(std::path::PathBuf::from)
+            .unwrap_or_else(|| std::path::PathBuf::from(r"C:\Windows\System32\cmd.exe"))
+    }
+
     #[test]
     fn reserve_free_port_returns_ephemeral_port() {
         let port = reserve_free_port().expect("ephemeral port");
@@ -939,13 +936,8 @@ mod tests {
     #[cfg(windows)]
     #[test]
     fn windows_sidecar_spawn_assigns_job_and_reaps_descendants_on_close() {
-        let mut command = Command::new("cmd.exe");
-        command
-            .args(["/C", "ping -n 120 127.0.0.1"])
-            .stdin(Stdio::null())
-            .stdout(Stdio::null())
-            .stderr(Stdio::null())
-            .creation_flags(windows_sys::Win32::System::Threading::CREATE_NO_WINDOW);
+        let mut command = Command::new(cmd_path());
+        command.args(["/C", "ping -n 120 127.0.0.1"]);
         let (mut child, job) = spawn_owned_sidecar(&mut command).expect("job-owned child");
         let deadline = Instant::now() + Duration::from_secs(20);
         let mut ids = Vec::new();
@@ -979,13 +971,8 @@ mod tests {
     #[test]
     fn windows_manager_shutdown_reaps_owned_job_tree() {
         let manager = PythonSidecarManager::new(std::env::temp_dir(), None);
-        let mut command = Command::new("cmd.exe");
-        command
-            .args(["/C", "ping -n 120 127.0.0.1"])
-            .stdin(Stdio::null())
-            .stdout(Stdio::null())
-            .stderr(Stdio::null())
-            .creation_flags(windows_sys::Win32::System::Threading::CREATE_NO_WINDOW);
+        let mut command = Command::new(cmd_path());
+        command.args(["/C", "ping -n 120 127.0.0.1"]);
         let (child, job) = spawn_owned_sidecar(&mut command).expect("job-owned child");
         let deadline = Instant::now() + Duration::from_secs(20);
         let mut ids = Vec::new();
