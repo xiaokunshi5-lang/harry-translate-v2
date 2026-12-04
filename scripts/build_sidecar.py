@@ -102,7 +102,7 @@ def pyinstaller_command(target: str = "macos") -> list[str]:
         "--specpath",
         str(ROOT / ".tmp" / f"{build_prefix}-spec"),
     ]
-    if target == "windows" and importlib.util.find_spec("pyaudiowpatch") is not None:
+    if target == "windows":
         command.extend(["--collect-all", "pyaudiowpatch"])
     frontend_dist = ROOT / "frontend" / "dist"
     if frontend_dist.is_dir():
@@ -143,6 +143,10 @@ def main(argv: list[str] | None = None) -> int:
             "ERROR: PyInstaller is not installed. Run `uv sync --frozen` in the repository.",
             file=sys.stderr,
         )
+        return 2
+
+    if build_windows and importlib.util.find_spec("pyaudiowpatch") is None:
+        print("ERROR: WASAPI support is missing. Run `uv sync --frozen` with UV_PROJECT_ENVIRONMENT=.venv-v2.", file=sys.stderr)
         return 2
 
     completed = subprocess.run(command, cwd=ROOT, check=False)
