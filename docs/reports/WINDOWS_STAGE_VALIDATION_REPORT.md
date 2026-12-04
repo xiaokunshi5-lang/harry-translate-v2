@@ -1,8 +1,8 @@
 # Windows 分阶段真机验证协作报告
 
-> 日期：2026-12-04  
-> 对象：HARRY Translate V2 Windows R01-R17  
-> 标准流程：`docs/workflows/WINDOWS_STAGE_VALIDATION_WORKFLOW.md`  
+> 日期：2026-12-04
+> 对象：HARRY Translate V2 Windows R01-R17
+> 标准流程：`docs/workflows/WINDOWS_STAGE_VALIDATION_WORKFLOW.md`
 > 结论：审查完成，采用“每阶段短验证 + R17 完整终审”
 > 上位决议：`ADR-027`
 

@@ -1,8 +1,8 @@
 # Windows 分阶段真机验证与协作工作流
 
-> 状态：Active  
-> 生效日期：2026-12-04  
-> 适用范围：HARRY Translate V2 Windows R01-R17  
+> 状态：Active
+> 生效日期：2026-12-04
+> 适用范围：HARRY Translate V2 Windows R01-R17
 > 上位约束：用户最新指令、`AGENTS.md`、`.agents/PROJECT_CONTRACT.md`、
 > `ADR-024`、`ADR-025`、`ADR-026`、`ADR-027`
 
