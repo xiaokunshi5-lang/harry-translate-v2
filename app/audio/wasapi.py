@@ -333,10 +333,12 @@ class WasapiBackend(AudioCaptureBackend):
         # ``_on_audio`` clears ``last_error`` on every successful callback, so
         # the re-enumeration degradation needs its own persistent slot.
         self.reenumeration_error: AudioDeviceError | None = None
+        self.input_reenumeration_error: AudioDeviceError | None = None
         self.rebuild_count = 0
         self.default_output_change_count = 0
         self._pending_default_loopback_name = ""
         self._pending_reenumeration_name = ""
+        self._pending_input_reenumeration_name = ""
         self._native_render_id = ""
 
     @property
@@ -523,8 +525,10 @@ class WasapiBackend(AudioCaptureBackend):
         self._running = True
         self.last_error = None
         self.reenumeration_error = None
+        self.input_reenumeration_error = None
         self._pending_default_loopback_name = ""
         self._pending_reenumeration_name = ""
+        self._pending_input_reenumeration_name = ""
         self._native_render_id = ""
 
         with self._stream_lock:
@@ -790,6 +794,54 @@ class WasapiBackend(AudioCaptureBackend):
             except Exception:
                 pass
 
+    def _note_input_reenumeration_required(self) -> None:
+        """Signal a coordinated refresh when an explicit mic is not enumerated."""
+
+        identity = self._device_name.strip()
+        if not identity or identity == self._pending_input_reenumeration_name:
+            return
+        self._pending_input_reenumeration_name = identity
+        error = AudioDeviceError(
+            "input_device_missing",
+            f"显式麦克风尚未被音频库枚举: {identity}",
+            "重新连接 Windows 麦克风后重试。",
+        )
+        self.input_reenumeration_error = error
+        self.last_error = error
+        callback = self._on_reenumeration_required
+        if callback is not None:
+            try:
+                callback(self)
+            except Exception:
+                pass
+
+    def _clear_input_reenumeration_state(self) -> None:
+        self._pending_input_reenumeration_name = ""
+        self.input_reenumeration_error = None
+        if (
+            self.last_error is not None
+            and self.last_error.code == "input_device_missing"
+        ):
+            self.last_error = None
+
+    def _input_device_requires_reenumeration(self) -> bool:
+        """Return True when the explicit mic is absent from PortAudio's cache."""
+
+        if self._is_loopback or not self._strict_device:
+            return False
+        try:
+            devices = self.list_input_devices()
+        except AudioDeviceError:
+            return False
+        try:
+            select_exact_input_device(devices, self._device_name)
+        except AudioDeviceError:
+            self._note_input_reenumeration_required()
+            self._stop_event.wait(DEVICE_CHECK_INTERVAL_SECONDS)
+            return True
+        self._clear_input_reenumeration_state()
+        return False
+
     def _clear_reenumeration_state(self) -> None:
         self._pending_reenumeration_name = ""
         self.reenumeration_error = None
@@ -833,7 +885,10 @@ class WasapiBackend(AudioCaptureBackend):
         backoff = RECOVERY_BACKOFF_MIN_SECONDS
         while not self._stop_event.is_set() and self._running:
             try:
-                if self._native_default_requires_reenumeration():
+                if self._is_loopback:
+                    if self._native_default_requires_reenumeration():
+                        return False
+                elif self._input_device_requires_reenumeration():
                     return False
             except Exception:
                 pass
@@ -870,7 +925,9 @@ class WasapiBackend(AudioCaptureBackend):
     ) -> AudioDeviceInfo:
         """Resolve the previously opened microphone without falling back."""
 
-        return select_exact_input_device(devices, self._device_name)
+        device = select_exact_input_device(devices, self._device_name)
+        self._clear_input_reenumeration_state()
+        return device
 
     def _resolve_recovery_device(self) -> dict[str, Any]:
         devices = self.list_input_devices()

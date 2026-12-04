@@ -519,6 +519,44 @@ class WasapiBackendTests(unittest.TestCase):
             thread.join(timeout=1.0)
             self.assertFalse(thread.is_alive())
 
+    def test_strict_mic_stale_cache_signals_reenumeration_once(self) -> None:
+        devices = base_devices()
+        devices[21] = device_info(21, "Studio Mic", channels=1)
+        audio = FakeAudio(devices)
+        calls: list[wasapi.WasapiBackend] = []
+        candidate = wasapi.WasapiBackend(
+            module=make_module(audio),
+            device_selector="Studio Mic",
+            strict_device=True,
+            on_reenumeration_required=calls.append,
+        )
+        candidate.open_stream(device=21, callback=lambda _pcm: None)
+        candidate._stop_event.set()
+        if candidate._watchdog is not None:
+            candidate._watchdog.join(timeout=1.0)
+        candidate._watchdog = None
+        candidate._stop_event.clear()
+
+        del audio.devices[21]
+        with patch.object(wasapi, "DEVICE_CHECK_INTERVAL_SECONDS", 0.01):
+            self.assertFalse(candidate._recover_until_ready())
+            self.assertFalse(candidate._recover_until_ready())
+
+        self.assertEqual(len(calls), 1)
+        self.assertIs(calls[0], candidate)
+        self.assertIsNotNone(candidate.input_reenumeration_error)
+        self.assertEqual(
+            candidate.input_reenumeration_error.code,
+            "input_device_missing",
+        )
+
+        audio.devices[25] = device_info(25, "Studio Mic", channels=1)
+        with patch.object(wasapi, "DEVICE_CHECK_INTERVAL_SECONDS", 0.01):
+            self.assertTrue(candidate._recover_until_ready())
+        self.assertIsNone(candidate.input_reenumeration_error)
+        self.assertEqual(audio.open_calls[-1]["input_device_index"], 25)
+        candidate.close()
+
     def test_strict_microphone_recovery_does_not_fall_back_when_device_missing(self) -> None:
         devices = base_devices()
         devices[21] = device_info(21, "Studio Mic", channels=1)
