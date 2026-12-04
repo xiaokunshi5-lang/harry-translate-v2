@@ -16,6 +16,7 @@ import errno
 import os
 import stat
 import tempfile
+import time
 from dataclasses import dataclass
 from functools import lru_cache
 from pathlib import Path
@@ -25,6 +26,7 @@ FILE_ATTRIBUTE_REPARSE_POINT = 0x00000400
 _FILE_ALL_ACCESS = 0x001F01FF
 _LOCAL_SYSTEM_SID = "S-1-5-18"
 _ADMINISTRATORS_SID = "S-1-5-32-544"
+_WINDOWS_REPLACE_RETRY_DELAYS = (0.01, 0.02, 0.04, 0.08, 0.16)
 
 
 @dataclass(frozen=True, slots=True)
@@ -179,9 +181,7 @@ def atomic_write_text(path: Path | str, content: str, mode: int = 0o600) -> None
             handle.flush()
             os.fsync(handle.fileno())
 
-        assert_safe_parent_path(target)
-        assert_safe_regular_target(target)
-        os.replace(temp_path, target)
+        _replace_private_file(temp_path, target)
         temp_name = ""
         _fsync_directory(target.parent)
     finally:
@@ -190,6 +190,25 @@ def atomic_write_text(path: Path | str, content: str, mode: int = 0o600) -> None
                 Path(temp_name).unlink(missing_ok=True)
             except OSError:
                 pass
+
+
+def _replace_private_file(temp_path: Path, target: Path) -> None:
+    if os.name == "nt":
+        for delay in _WINDOWS_REPLACE_RETRY_DELAYS:
+            assert_safe_parent_path(target)
+            assert_safe_regular_target(target)
+            try:
+                os.replace(temp_path, target)
+                return
+            except OSError as error:
+                # An existing reader without delete sharing can make a rename
+                # report either access denied (5) or a sharing violation (32).
+                if getattr(error, "winerror", None) not in {5, 32}:
+                    raise
+            time.sleep(delay)
+    assert_safe_parent_path(target)
+    assert_safe_regular_target(target)
+    os.replace(temp_path, target)
 
 
 def _fsync_directory(path: Path) -> None:

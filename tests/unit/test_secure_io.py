@@ -98,6 +98,48 @@ class SecureIoTests(unittest.TestCase):
             self.assertEqual(path.read_text(encoding="utf-8"), "original\n")
             self.assertEqual(list(directory.glob("*.tmp")), [])
 
+    @unittest.skipUnless(os.name == "nt", "Windows sharing test")
+    def test_windows_replace_retries_share_conflicts(self) -> None:
+        with TemporaryDirectory() as temp:
+            path = Path(temp) / "private.txt"
+            atomic_write_text(path, "original\n")
+            replace = os.replace
+            with (
+                patch("app.secure_io.os.replace") as mocked_replace,
+                patch("app.secure_io.time.sleep") as delay,
+            ):
+                def real_replace_after_conflicts(src: Path, dst: Path) -> None:
+                    if mocked_replace.call_count <= 2:
+                        status = 32 if mocked_replace.call_count == 1 else 5
+                        raise OSError(0, "open reader", None, status)
+                    replace(src, dst)
+
+                mocked_replace.side_effect = real_replace_after_conflicts
+                atomic_write_text(path, "replacement\n")
+            self.assertEqual(mocked_replace.call_count, 3)
+            self.assertEqual(delay.call_count, 2)
+            self.assertEqual(path.read_text(encoding="utf-8"), "replacement\n")
+            self.assert_private_file(path)
+
+    @unittest.skipUnless(os.name == "nt", "Windows sharing test")
+    def test_windows_replace_propagates_persistent_denial(self) -> None:
+        with TemporaryDirectory() as temp:
+            path = Path(temp) / "private.txt"
+            atomic_write_text(path, "original\n")
+            denied = OSError(0, "persistent denial", None, 5)
+            with (
+                patch("app.secure_io.os.replace", side_effect=denied) as replace,
+                patch("app.secure_io.time.sleep") as delay,
+            ):
+                with self.assertRaises(PermissionError) as raised:
+                    atomic_write_text(path, "replacement\n")
+            self.assertIs(raised.exception, denied)
+            self.assertGreater(delay.call_count, 0)
+            self.assertEqual(replace.call_count, delay.call_count + 1)
+            self.assertEqual(path.read_text(encoding="utf-8"), "original\n")
+            self.assertEqual(list(path.parent.glob("*.tmp")), [])
+            self.assert_private_file(path)
+
     def test_acl_failure_preserves_existing_content_and_removes_temp(self) -> None:
         with TemporaryDirectory() as temp:
             directory = Path(temp)
