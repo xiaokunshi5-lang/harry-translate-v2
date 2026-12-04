@@ -30,7 +30,7 @@
 4. 禁止字幕自动标红、下划线和异常徽章。
 5. 删除所有 Token、`usage`、`summary_tokens`、`usage_stats`、费用累计和 `/api/stats`。业务事件、WebSocket 帧和导出文件不得含这些字段。
 6. 保留并强化 `asyncio.gather` 并发扇出、250ms 慢端隔离，删除 `fetchStats()` HTTP 风暴。
-7. 全仓只使用 7 Phase、`R01` 至 `R17` 编号；最终 Mac 标签为 `v2.0-mac-ready`，不创建 Windows 标签或 `v2.0-stable`。
+7. 全仓只使用 7 Phase、`R01` 至 `R17` 编号。该 ADR 形成时只发布 Mac 标签 `v2.0-mac-ready`；Windows 的最终单仓发布由后续 `ADR-024` / `ADR-025` 规定。
 
 ## 后果
 

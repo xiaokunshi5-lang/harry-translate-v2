@@ -1,15 +1,20 @@
-# Windows 分轮发布记录
+# Windows 阶段发布记录
 
-本目录保存 Windows W1–W6 的四栏交付报告，并作为 GitHub Release 的发布说明来源。
+> 当前状态：Windows 尚未开工。
+> 唯一执行主线：R01-R17 七阶段。
+> 旧的 W1-W6 报告不是计划、验收、分支或 Release 依据。
 
-| 轮次 | 报告 | 标签 | 状态 |
+正式记录在对应阶段完成后创建：
+
+| 阶段 | 轮次 | 报告 | 状态 |
 | :---: | :--- | :--- | :--- |
-| W1 | [windows/W1.md](./windows/W1.md) | `win-w1-ok` | 待 Windows 真机验收 |
-| W2 | [windows/W2.md](./windows/W2.md) | `win-w2-ok` | 待 Windows 真机验收 |
-| W3 | [windows/W3.md](./windows/W3.md) | `win-w3-ok` | 待 Windows 真机验收 |
-| W4 | [windows/W4.md](./windows/W4.md) | `win-w4-ok` | 待 Windows 真机验收 |
-| W5 | [windows/W5.md](./windows/W5.md) | `win-w5-ok` | 待 Windows 真机验收 |
-| W6 | [windows/W6.md](./windows/W6.md) | `win-w6-ok` | 待 Windows 真机验收 |
-| 最终 | [DUAL_PLATFORM_v2.0.md](./DUAL_PLATFORM_v2.0.md) | `v2.0-dual-platform-ready` | 待 W1–W6 完成 |
+| 阶段一 | R01-R02 | 待阶段完成后创建 | 未开始 |
+| 阶段二 | R03-R05 | 待阶段完成后创建 | 未开始 |
+| 阶段三 | R06-R07 | 待阶段完成后创建 | 未开始 |
+| 阶段四 | R08-R09 | 待阶段完成后创建 | 未开始 |
+| 阶段五 | R10-R12 | 待阶段完成后创建 | 未开始 |
+| 阶段六 | R13-R15 | 待阶段完成后创建 | 未开始 |
+| 阶段七 | R16-R17 | 待阶段完成后创建 | 未开始 |
 
-每轮报告在 Windows 主机验收后填写，并在创建标签前提交。发布工作流会把对应报告作为 Release 说明。
+每个阶段报告必须包含：已完成、保持不变、尚未验证、已拒绝建议及理由。
+最终 Release 在阶段七通过后生成，必须同时保留 Mac 资产并新增 Windows 资产。

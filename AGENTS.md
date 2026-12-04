@@ -1,13 +1,86 @@
 # Project Agent Entry
 
+## Current program boundary (2026-12-04)
+
+- The accepted macOS application is complete at `v2.0-r18.1-ready`
+  (internal version `0.2.1`). Preserve its accepted behavior, install state,
+  evidence, and historical tags.
+- The Mac-applicable requirements in R01-R17 were individually verified during
+  Mac development and written back with "verified" status after each pass.
+  Those Mac conclusions remain valid evidence; Windows work must not downgrade
+  them to hypothetical requirements.
+- Windows implementation starts from zero. The active repository may still
+  contain only the accepted macOS implementation and Mac-only tests; do not
+  describe Windows source, packages, or real-device checks as delivered.
+- The only execution spine is the supplied `R01` through `R17` plan set,
+  organized into seven stages. `Windows版专门改进计划文档.md` is a Windows
+  technical-difference reference, not a second roadmap.
+- Do not use old `W1` through `W6` delivery documents, old Windows branches,
+  or old Windows reports as planning input. They do not define order, scope,
+  tags, releases, or acceptance.
+- The final repository must support both macOS and Windows releases from one
+  source tree. Windows must match the accepted macOS UI, information
+  architecture, interactions, state semantics, copy, and user experience,
+  except for the documented OS-level differences.
+
+## Document precedence
+
+Use this order when instructions appear to conflict:
+
+1. the user's latest explicit instruction;
+2. this file and `.agents/PROJECT_CONTRACT.md`;
+3. accepted ADRs, especially `ADR-024`, `ADR-025`, and `ADR-026`;
+4. the integrated R01-R17 master plan;
+5. the current R01-R17 round document;
+6. the cross-platform consistency specification;
+7. the Windows specialist document only for platform-specific technical
+   differences.
+
 Before changing code, read:
 
 1. `.agents/PROJECT_CONTRACT.md`
-2. `.agents/decisions/ADR-008-r095-single-window-wire-budget.md`
-3. `.agents/decisions/ADR-009-r10-r12-phase4-closeout.md`
-4. `docs/RELEASE_REPORT_v2.0.md`
-5. the current handoff or fix record only when it is supplied in the task
+2. `.agents/decisions/ADR-024-windows-from-zero-r01-r17.md`
+3. `.agents/decisions/ADR-025-multiplatform-release-pipeline.md`
+4. `.agents/decisions/ADR-026-subagent-model-routing.md`
+5. `.agents/decisions/ADR-008-r095-single-window-wire-budget.md`
+6. `.agents/decisions/ADR-009-r10-r12-phase4-closeout.md`
+7. `docs/RELEASE_REPORT_R18.1.md` and `docs/RELEASE_REPORT_v2.0.md`
+8. the supplied integrated R01-R17 plan, the current round document, the
+   cross-platform consistency specification, and the Windows specialist
+   reference
+9. the current handoff or fix record only when it is supplied in the task
    context
+
+## Mandatory subagent model routing
+
+For Windows R01-R17 and seven-stage work, every delegated prompt must name the
+assigned role, model, reasoning effort, write scope, and whether edits are
+allowed.
+
+| Role | Model | Reasoning effort |
+| :--- | :--- | :--- |
+| review, judgment, architecture guidance, root-cause adjudication | `cn:kimi-k3.1-pro` | `xhigh` |
+| independent acceptance | `cn:deepseek-v4.1-flash` | `xhigh` |
+| adversarial QA | `cn:deepseek-v4.1-flash` | `xhigh` |
+| code construction, normal implementation, long-horizon execution, cross-module integration, scripts, tests | `cn:deepseek-v4.1-flash` | `xhigh` |
+| simple web research, source lookup, factual cross-checks | `hy4flash-free` | `xhigh` |
+
+Do not silently downgrade a model or effort tier. If a requested model or
+effort is unavailable, disclose the limitation before using a fallback.
+Subagents must not read secrets, push, create or move tags, or publish
+releases. The main agent owns integration and final evidence.
+Independent acceptance must still run in a fresh read-only context and rely on
+its own evidence, even when it uses the same model family as implementation.
+Adversarial QA may edit only its assigned tests or QA tooling, never production
+code.
+
+## Stage integration
+
+Keep atomic local commits per round or logical change. The implementation
+agent may prepare a stage candidate on a disposable local branch, but the
+dedicated version-sync owner performs at most one push per green stage after
+the stage gate and public-sanitization checks pass. Never force-push or move
+historical tags.
 
 Phase 5 (R13-R15), R15.5, R15.5S and R15.6 were confirmed passed by the user
 on 2026-11-23. R16 is explicitly authorized and its automated candidate has

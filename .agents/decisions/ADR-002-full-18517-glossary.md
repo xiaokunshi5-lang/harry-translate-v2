@@ -18,7 +18,7 @@
 6. `asr_fixes`、`terms_zh_to_en`、`terms_en_to_zh` 三张表物理隔离；译文方向不得反转。
 7. 匹配使用单次扫描 `[start, end)` 区间锁，防止级联二次篡改；英文词边界使用 ASCII 判定。
 8. 云端注入上限从 `SAFE_CAP=48` 提升为 `900`，不得静默回退扫描用户已关闭的词包。
-9. macOS 写入使用 `NamedTemporaryFile`、`fcntl.flock` 与 `os.replace`，并保留指数退避重试。Windows 文件锁不在本项目范围。
+9. macOS 写入使用 `NamedTemporaryFile`、`fcntl.flock` 与 `os.replace`，并保留指数退避重试。后续 Windows 文件锁由 `ADR-024` 要求通过 `app/platform_io.py` 的惰性 `msvcrt` 路径实现。
 10. 废弃 `extensions/optional_packs/`，不创建该目录。
 
 ## 后果

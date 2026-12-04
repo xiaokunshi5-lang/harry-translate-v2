@@ -27,8 +27,9 @@ equivalent paths are `frontend/src/shared/wsClient.ts` and
 `frontend/src/screens/SettingsView.tsx`. The execution book's `.venv` command
 is also stale; this project uses `.venv-v2`.
 
-Windows-specific testing and handoff language is removed because the project
-contract is Apple Silicon macOS only.
+The original R16 handoff language assumed an Apple Silicon-only scope. That
+temporary boundary was superseded by `ADR-024`: Windows now starts from zero
+under R01-R17, while this ADR's R16 behavior remains the accepted Mac record.
 
 ## REV-06 source verification
 

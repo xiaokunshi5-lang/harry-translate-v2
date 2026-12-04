@@ -1,5 +1,7 @@
 # HARRY Translate V2 双平台发布（`v2.0-dual-platform-ready`）
 
+> **历史草案，非执行依据**：本文保留旧的 W1-W6 发布假设，仅用于历史审计。正式 Windows 建设只按 R01-R17 七阶段执行；发布流程以 `docs/MULTIPLATFORM_RELEASE.md` 和 `ADR-025` 为准。
+
 > 状态：待 W1–W6 完成并验收后发布
 > 内部版本：`0.2.1`
 > Mac 基线：`v2.0-r18.1-ready`
