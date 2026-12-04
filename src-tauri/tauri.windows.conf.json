@@ -3,7 +3,6 @@
   "identifier": "com.harry.translate.windows",
   "mainBinaryName": "harry-translate",
   "build": { "beforeDevCommand": "npm run dev", "beforeBuildCommand": "" },
-  "app": { "macOSPrivateApi": false },
   "bundle": {
     "targets": ["nsis"],
     "icon": ["icons/icon.ico"],

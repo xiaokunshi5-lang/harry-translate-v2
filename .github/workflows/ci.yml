@@ -104,8 +104,8 @@ jobs:
     runs-on: windows-2022
     timeout-minutes: 45
     needs: frontend
-    # Stage 1 adds Windows rollback, contract, hygiene and watchdog checks.
-    # Native/Tauri, audio and package gates are added in their authorized rounds.
+    env:
+      RUSTUP_TOOLCHAIN: stable-x86_64-pc-windows-msvc
     if: (github.event_name == 'push' && startsWith(github.ref, 'refs/heads/windows/stage-')) || (github.event_name == 'pull_request' && startsWith(github.head_ref, 'windows/stage-')) || github.event_name == 'workflow_dispatch'
     steps:
       - uses: actions/checkout@v4
@@ -153,13 +153,12 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           .venv-v2\Scripts\python.exe scripts/release/build_windows_stage_validation.py --check
 
-      - name: Windows Python Sidecar regressions
-        run: >-
-          .venv-v2\Scripts\python.exe -m pytest -q
-          tests/unit/test_platform_lock.py
-          tests/unit/test_sidecar_lifecycle.py
-          tests/unit/test_exporter.py
-          tests/smoke/test_hud_fallback.py
+      - name: Fetch locked Rust dependencies for offline Python tests
+        run: cargo fetch --locked --manifest-path src-tauri/Cargo.toml
+      - name: Windows Python regressions
+        run: .venv-v2\Scripts\python.exe -m pytest -q
+      - name: Windows native tests
+        run: cargo test --locked --manifest-path src-tauri/Cargo.toml
 
   windows-package:
     name: Windows package check
@@ -167,6 +166,8 @@ jobs:
     timeout-minutes: 60
     needs: python-windows
     if: github.event_name == 'workflow_dispatch' && inputs.windows_package
+    env:
+      RUSTUP_TOOLCHAIN: stable-x86_64-pc-windows-msvc
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -200,6 +201,7 @@ jobs:
         run: |
           $env:PYTHONUTF8 = "1"
           powershell -NoProfile -ExecutionPolicy Bypass -File scripts/windows/package-windows.ps1
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           powershell -NoProfile -ExecutionPolicy Bypass -File scripts/windows/package-windows-portable.ps1
       - name: Collect Windows release assets
         shell: pwsh

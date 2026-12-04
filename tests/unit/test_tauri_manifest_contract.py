@@ -4,6 +4,7 @@ import json
 import os
 import plistlib
 import subprocess
+import tomllib
 import unittest
 from pathlib import Path
 
@@ -23,12 +24,15 @@ class TauriManifestContractTests(unittest.TestCase):
         self.assertIn('rust-version = "1.90"', cargo_toml)
         self.assertIn('tauri = { version = "2"', cargo_toml)
         self.assertIn("macos-private-api", cargo_toml)
-        self.assertNotIn("windows-sys", cargo_toml)
+        cargo = tomllib.loads(cargo_toml)
+        self.assertNotIn("windows-sys", cargo["dependencies"])
+        windows_deps = cargo["target"]["cfg(windows)"]["dependencies"]
+        self.assertTrue(windows_deps["windows-sys"]["version"].startswith("="))
         self.assertNotIn("AGPL", cargo_toml)
         self.assertTrue((SRC_TAURI / "Cargo.lock").is_file())
         self.assertTrue((SRC_TAURI / "build.rs").is_file())
 
-    def test_tauri_configs_enforce_single_overlay_window_and_mac_only_bundle(self) -> None:
+    def test_tauri_configs_preserve_overlay_and_separate_platform_bundles(self) -> None:
         conf = json.loads((SRC_TAURI / "tauri.conf.json").read_text(encoding="utf-8"))
         self.assertTrue(conf["app"]["macOSPrivateApi"])
         windows = conf["app"]["windows"]
@@ -48,7 +52,17 @@ class TauriManifestContractTests(unittest.TestCase):
             (SRC_TAURI / "tauri.macos.conf.json").read_text(encoding="utf-8")
         )
         self.assertIn("binaries/harry-sidecar", mac_conf["bundle"]["externalBin"])
-        self.assertFalse((SRC_TAURI / "tauri.windows.conf.json").exists())
+        windows_conf = json.loads(
+            (SRC_TAURI / "tauri.windows.conf.json").read_text(encoding="utf-8")
+        )
+        windows_bundle = json.loads(
+            (SRC_TAURI / "tauri.windows.bundle.conf.json").read_text(encoding="utf-8")
+        )
+        self.assertNotIn("windows", windows_conf.get("app", {}))
+        self.assertEqual(conf["bundle"]["targets"], ["app", "dmg"])
+        self.assertEqual(windows_conf["bundle"]["targets"], ["nsis"])
+        self.assertNotEqual(conf["identifier"], windows_conf["identifier"])
+        self.assertEqual(windows_bundle["bundle"]["externalBin"], ["binaries/harry-sidecar"])
 
     def test_info_plist_entitlements_and_least_privilege_capabilities(self) -> None:
         with (SRC_TAURI / "Info.plist").open("rb") as handle:
