@@ -37,8 +37,9 @@ layout. The macOS run keeps all six fixtures, and shared bootstrap tests
 run on both platforms. The watchdog diff scan still checks all added test
 lines.
 
-The manual CI entry runs the regression on a macOS 15 ARM64 runner and checks
-its architecture before testing. Enable `windows_package` only when running
+Windows stage pull requests and manual CI runs execute the macOS regression
+on a macOS 15 ARM64 runner and check its architecture before testing.
+Enable `windows_package` on the manual entry when running
 the separate NSIS and portable package checks scheduled in later stages.
 
 See the [staged verification workflow](../../workflows/WINDOWS_STAGE_VALIDATION_WORKFLOW.md)

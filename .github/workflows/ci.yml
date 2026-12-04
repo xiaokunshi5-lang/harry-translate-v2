@@ -51,12 +51,12 @@ jobs:
           retention-days: 7
 
   python-macos:
-    name: Python and Rust (macOS arm64, manual)
+    name: Python and Rust (macOS arm64)
     runs-on: macos-15
     timeout-minutes: 45
     needs: frontend
-    # Run the macOS regression on a manually dispatched candidate.
-    if: github.event_name == 'workflow_dispatch'
+    # Run the accepted macOS regression on Windows candidates and manual checks.
+    if: (github.event_name == 'pull_request' && startsWith(github.head_ref, 'windows/stage-')) || github.event_name == 'workflow_dispatch'
     steps:
       - uses: actions/checkout@v4
       - name: Verify macOS runner architecture
