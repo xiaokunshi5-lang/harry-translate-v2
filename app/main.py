@@ -446,13 +446,13 @@ class AudioRuntime:
         return False
 
     def _refresh_windows_streams(self, generation: int | None = None) -> None:
-        from app.audio.wasapi import _native_default_render_friendly_name
+        from app.audio.wasapi_native import native_default_render_friendly_name
 
         native_name = ""
 
         for attempt in range(WINDOWS_REFRESH_MAX_ATTEMPTS):
             native_name = str(
-                _native_default_render_friendly_name() or ""
+                native_default_render_friendly_name() or ""
             ).strip()
             if not native_name:
                 with self._lock:
@@ -467,7 +467,9 @@ class AudioRuntime:
                 if generation is not None and self._refresh_generation != generation:
                     return
                 current = list(self.backends)
-            if self._loopback_follows_native(current, native_name):
+            if self._loopback_follows_native(current, native_name) and not any(
+                getattr(backend, "reenumeration_error", None) for backend in current
+            ):
                 self._refresh_error = None
                 return
             self._close_backends()

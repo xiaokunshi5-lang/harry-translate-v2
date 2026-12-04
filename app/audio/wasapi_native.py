@@ -13,7 +13,7 @@ import ctypes
 import os
 import threading
 import uuid
-from typing import Any
+from typing import Any, NamedTuple
 
 IS_WINDOWS = os.name == "nt"
 _LOOPBACK_NAME_SUFFIX = " [loopback]"
@@ -26,6 +26,11 @@ def normalize_endpoint_name(name: str) -> str:
     if text.casefold().endswith(_LOOPBACK_NAME_SUFFIX):
         text = text[: -len(_LOOPBACK_NAME_SUFFIX)]
     return " ".join(text.split()).casefold()
+
+
+class NativeRenderEndpoint(NamedTuple):
+    endpoint_id: str
+    friendly_name: str
 
 
 if IS_WINDOWS:  # pragma: no cover - Windows-only COM interop
@@ -42,11 +47,12 @@ if IS_WINDOWS:  # pragma: no cover - Windows-only COM interop
 
     # IUnknown: 0 QueryInterface, 1 AddRef, 2 Release.
     # IMMDeviceEnumerator: 4 GetDefaultAudioEndpoint.
-    # IMMDevice: 4 OpenPropertyStore.
+    # IMMDevice: 4 OpenPropertyStore, 5 GetId.
     # IPropertyStore: 5 GetValue.
     _RELEASE_INDEX = 2
     _GET_DEFAULT_AUDIO_ENDPOINT_INDEX = 4
     _OPEN_PROPERTY_STORE_INDEX = 4
+    _GET_ID_INDEX = 5
     _GET_VALUE_INDEX = 5
 
     _CLSID_MMDEVICE_ENUMERATOR = uuid.UUID(
@@ -82,7 +88,7 @@ if IS_WINDOWS:  # pragma: no cover - Windows-only COM interop
         return prototype(vtable[index])
 
     class _DefaultRenderProbe:
-        """Read the default render endpoint name without PortAudio's cache."""
+        """Read the default render endpoint identity without PortAudio's cache."""
 
         def __init__(self) -> None:
             self._ole32 = ctypes.WinDLL("ole32", use_last_error=True)
@@ -100,7 +106,10 @@ if IS_WINDOWS:  # pragma: no cover - Windows-only COM interop
             self._ole32.PropVariantClear.restype = _HRESULT
             self._ole32.PropVariantClear.argtypes = [ctypes.POINTER(_PROPVARIANT)]
 
-        def query(self) -> str | None:
+            self._ole32.CoTaskMemFree.restype = None
+            self._ole32.CoTaskMemFree.argtypes = [_LPVOID]
+
+        def query(self) -> NativeRenderEndpoint | None:
             hr = self._ole32.CoInitializeEx(None, _COINIT_MULTITHREADED)
             initialized = hr in (0, 1)
             if not initialized and (hr & 0xFFFFFFFF) != _RPC_E_CHANGED_MODE:
@@ -140,6 +149,18 @@ if IS_WINDOWS:  # pragma: no cover - Windows-only COM interop
                 )
                 if hr != 0:
                     return None
+                endpoint_id = _LPVOID()
+                get_id = _com_method(
+                    device, _GET_ID_INDEX, _HRESULT, ctypes.POINTER(_LPVOID)
+                )
+                try:
+                    hr = get_id(device, ctypes.byref(endpoint_id))
+                    identity = (
+                        ctypes.wstring_at(endpoint_id) if hr == 0 and endpoint_id else ""
+                    )
+                finally:
+                    if endpoint_id:
+                        self._ole32.CoTaskMemFree(endpoint_id)
                 open_store = _com_method(
                     device,
                     _OPEN_PROPERTY_STORE_INDEX,
@@ -164,7 +185,8 @@ if IS_WINDOWS:  # pragma: no cover - Windows-only COM interop
                 try:
                     if variant.vt != _VT_LPWSTR or not variant.value.pwszVal:
                         return None
-                    return str(variant.value.pwszVal).strip() or None
+                    name = str(variant.value.pwszVal).strip()
+                    return NativeRenderEndpoint(identity, name) if name else None
                 finally:
                     self._ole32.PropVariantClear(ctypes.byref(variant))
             finally:
@@ -178,8 +200,8 @@ if IS_WINDOWS:  # pragma: no cover - Windows-only COM interop
     _DEFAULT_RENDER_PROBE: _DefaultRenderProbe | None = None
     _DEFAULT_RENDER_PROBE_LOCK = threading.Lock()
 
-    def native_default_render_friendly_name() -> str | None:
-        """Return the current default Windows render endpoint friendly name."""
+    def native_default_render_endpoint() -> NativeRenderEndpoint | None:
+        """Return the current default Windows render endpoint identity and name."""
 
         global _DEFAULT_RENDER_PROBE
         with _DEFAULT_RENDER_PROBE_LOCK:
@@ -195,5 +217,10 @@ if IS_WINDOWS:  # pragma: no cover - Windows-only COM interop
 
 else:  # pragma: no cover - non-Windows keeps the cached PyAudio path
 
-    def native_default_render_friendly_name() -> str | None:
+    def native_default_render_endpoint() -> NativeRenderEndpoint | None:
         return None
+
+
+def native_default_render_friendly_name() -> str | None:
+    endpoint = native_default_render_endpoint()
+    return endpoint.friendly_name if endpoint else None

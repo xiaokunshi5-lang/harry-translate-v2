@@ -28,7 +28,8 @@ from app.audio.backend import (
 )
 from app.audio.pipeline import CHUNK_BYTES, CHUNK_SAMPLES, SAMPLE_RATE, downmix_to_mono
 from app.audio.wasapi_native import (
-    native_default_render_friendly_name as _native_default_render_friendly_name,
+    NativeRenderEndpoint,
+    native_default_render_endpoint as _native_default_render_endpoint,
     normalize_endpoint_name as _normalize_endpoint_name,
 )
 
@@ -293,6 +294,7 @@ class WasapiBackend(AudioCaptureBackend):
         self.default_output_change_count = 0
         self._pending_default_loopback_name = ""
         self._pending_reenumeration_name = ""
+        self._native_render_id = ""
 
     @property
     def device_index(self) -> int | None:
@@ -476,6 +478,7 @@ class WasapiBackend(AudioCaptureBackend):
         self.reenumeration_error = None
         self._pending_default_loopback_name = ""
         self._pending_reenumeration_name = ""
+        self._native_render_id = ""
 
         with self._stream_lock:
             if device is None:
@@ -483,6 +486,8 @@ class WasapiBackend(AudioCaptureBackend):
             else:
                 info = self._raw_device_info(int(device))
             self._open_locked(info)
+            if self._is_loopback:
+                self._remember_native_render_id()
 
         if callback is not None:
             self._start_watchdog()
@@ -623,13 +628,11 @@ class WasapiBackend(AudioCaptureBackend):
         if not self._is_loopback:
             return False
 
-        native_name = ""
-        try:
-            native_name = str(_native_default_render_friendly_name() or "").strip()
-        except Exception:
-            native_name = ""
-
-        if native_name:
+        endpoint = _native_default_render_endpoint()
+        if endpoint:
+            if self._signal_same_name_render_switch(endpoint):
+                return False
+            native_name = endpoint.friendly_name
             current = _normalize_endpoint_name(native_name)
             if current == _normalize_endpoint_name(self._device_name):
                 self._clear_reenumeration_state()
@@ -691,7 +694,29 @@ class WasapiBackend(AudioCaptureBackend):
                 return device
         return None
 
-    def _note_reenumeration_required(self, native_name: str) -> None:
+    def _remember_native_render_id(self) -> None:
+        endpoint = _native_default_render_endpoint()
+        if endpoint and (
+            _normalize_endpoint_name(endpoint.friendly_name)
+            == _normalize_endpoint_name(self._device_name)
+        ):
+            self._native_render_id = endpoint.endpoint_id
+
+    def _signal_same_name_render_switch(self, endpoint: NativeRenderEndpoint) -> bool:
+        if _normalize_endpoint_name(endpoint.friendly_name) != (
+            _normalize_endpoint_name(self._device_name)
+        ):
+            return False
+        if not self._native_render_id:
+            self._native_render_id = endpoint.endpoint_id
+        if endpoint.endpoint_id and endpoint.endpoint_id != self._native_render_id:
+            # PyAudioWPatch exposes a display name and an index, but no endpoint ID.
+            # Matching the cached name can therefore reopen the wrong output.
+            self._note_reenumeration_required(endpoint.friendly_name, endpoint.endpoint_id)
+            return True
+        return False
+
+    def _note_reenumeration_required(self, native_name: str, endpoint_id: str = "") -> None:
         """Record an endpoint that PortAudio has not enumerated yet.
 
         PortAudio rebuilds its device list only in ``Pa_Initialize()``.  A
@@ -700,10 +725,10 @@ class WasapiBackend(AudioCaptureBackend):
         instead of forcing a rebuild loop against the stale cached list.
         """
 
-        normalized = _normalize_endpoint_name(native_name)
-        if normalized == self._pending_reenumeration_name:
+        identity = endpoint_id or _normalize_endpoint_name(native_name)
+        if identity == self._pending_reenumeration_name:
             return
-        self._pending_reenumeration_name = normalized
+        self._pending_reenumeration_name = identity
         error = AudioDeviceError(
             "audio_device_reenumeration_required",
             f"Windows 默认播放设备已切换到 {native_name}，但音频库尚未枚举该端点",
@@ -737,12 +762,13 @@ class WasapiBackend(AudioCaptureBackend):
 
         if not self._is_loopback:
             return False
-        try:
-            native_name = str(_native_default_render_friendly_name() or "").strip()
-        except Exception:
+        endpoint = _native_default_render_endpoint()
+        if not endpoint:
             return False
-        if not native_name:
-            return False
+        if self._signal_same_name_render_switch(endpoint):
+            self._stop_event.wait(DEVICE_CHECK_INTERVAL_SECONDS)
+            return True
+        native_name = endpoint.friendly_name
         current = _normalize_endpoint_name(native_name)
         if current == _normalize_endpoint_name(self._device_name):
             self._clear_reenumeration_state()
@@ -765,7 +791,8 @@ class WasapiBackend(AudioCaptureBackend):
             except Exception:
                 pass
             try:
-                self._rebuild_once()
+                if not self._rebuild_once():
+                    return False
                 self.rebuild_count += 1
                 return True
             except Exception as error:
@@ -786,6 +813,8 @@ class WasapiBackend(AudioCaptureBackend):
             self._close_stream_locked()
             info = self._resolve_recovery_device()
             self._open_locked(info)
+            if self._is_loopback:
+                self._remember_native_render_id()
         return True
 
     def _resolve_recovery_device(self) -> dict[str, Any]:
@@ -918,6 +947,7 @@ class WasapiBackend(AudioCaptureBackend):
             self._callback = None
             self._pending_default_loopback_name = ""
             self._pending_reenumeration_name = ""
+            self._native_render_id = ""
         audio, self._audio = self._audio, None
         acquired, self._audio_acquired = self._audio_acquired, False
         if audio is not None:

@@ -195,7 +195,7 @@ class WasapiBackendTests(unittest.TestCase):
         self.assertTrue(old_stream.active)
         with patch.object(
             wasapi,
-            "_native_default_render_friendly_name",
+            "_native_default_render_endpoint",
             return_value=None,
             create=True,
         ):
@@ -215,7 +215,7 @@ class WasapiBackendTests(unittest.TestCase):
         self.assertTrue(old_stream.active)
         with patch.object(
             wasapi,
-            "_native_default_render_friendly_name",
+            "_native_default_render_endpoint",
             return_value=None,
             create=True,
         ):
@@ -251,8 +251,8 @@ class WasapiBackendTests(unittest.TestCase):
 
         with patch.object(
             wasapi,
-            "_native_default_render_friendly_name",
-            return_value="Headphones (USB)",
+            "_native_default_render_endpoint",
+            return_value=wasapi.NativeRenderEndpoint("", "Headphones (USB)"),
             create=True,
         ):
             self.assertTrue(candidate._default_loopback_changed())
@@ -280,8 +280,8 @@ class WasapiBackendTests(unittest.TestCase):
 
         with patch.object(
             wasapi,
-            "_native_default_render_friendly_name",
-            return_value="Headset Earphone (New USB)",
+            "_native_default_render_endpoint",
+            return_value=wasapi.NativeRenderEndpoint("", "Headset Earphone (New USB)"),
             create=True,
         ):
             self.assertFalse(candidate._default_loopback_changed())
@@ -311,8 +311,8 @@ class WasapiBackendTests(unittest.TestCase):
 
         with patch.object(
             wasapi,
-            "_native_default_render_friendly_name",
-            return_value="Headset Earphone (New USB)",
+            "_native_default_render_endpoint",
+            return_value=wasapi.NativeRenderEndpoint("", "Headset Earphone (New USB)"),
             create=True,
         ):
             self.assertFalse(candidate._default_loopback_changed())
@@ -334,8 +334,8 @@ class WasapiBackendTests(unittest.TestCase):
 
         with patch.object(
             wasapi,
-            "_native_default_render_friendly_name",
-            return_value="Headset Earphone (New USB)",
+            "_native_default_render_endpoint",
+            return_value=wasapi.NativeRenderEndpoint("", "Headset Earphone (New USB)"),
             create=True,
         ):
             self.assertFalse(candidate._default_loopback_changed())
@@ -415,7 +415,7 @@ class WasapiBackendTests(unittest.TestCase):
 
         with patch.object(
             wasapi,
-            "_native_default_render_friendly_name",
+            "_native_default_render_endpoint",
             return_value=None,
             create=True,
         ):
@@ -450,8 +450,8 @@ class WasapiBackendTests(unittest.TestCase):
         with (
             patch.object(
                 wasapi,
-                "_native_default_render_friendly_name",
-                return_value="Headset Earphone (New USB)",
+                "_native_default_render_endpoint",
+                return_value=wasapi.NativeRenderEndpoint("", "Headset Earphone (New USB)"),
             ),
             patch.object(wasapi, "DEVICE_CHECK_INTERVAL_SECONDS", 0.01),
         ):
@@ -466,6 +466,27 @@ class WasapiBackendTests(unittest.TestCase):
             "audio_device_reenumeration_required",
         )
         candidate.close()
+
+    def test_watchdog_distinguishes_same_named_render_endpoints(self) -> None:
+        audio = FakeAudio(base_devices(), cached_default_loopback=22)
+        calls: list[wasapi.WasapiBackend] = []
+        candidate = wasapi.WasapiBackend(
+            module=make_module(audio), on_reenumeration_required=calls.append,
+        )
+        self.addCleanup(candidate.close)
+        name = audio.devices[22]["name"].removesuffix(" [Loopback]")
+        old_endpoint = wasapi.NativeRenderEndpoint("original-id", name)
+        new_endpoint = wasapi.NativeRenderEndpoint("new-id", name)
+        with patch.object(wasapi, "_native_default_render_endpoint", return_value=old_endpoint):
+            candidate.open_stream(device=22)
+            self.assertFalse(candidate._default_loopback_changed())
+            self.assertIsNone(candidate.reenumeration_error)
+        with patch.object(wasapi, "_native_default_render_endpoint", return_value=new_endpoint):
+            self.assertFalse(candidate._default_loopback_changed())
+            self.assertFalse(candidate._default_loopback_changed())
+        self.assertEqual(calls, [candidate])
+        self.assertEqual(candidate.reenumeration_error.code, "audio_device_reenumeration_required")
+        self.assertEqual(len(audio.open_calls), 1)
 
     def test_recovery_native_signal_wait_honors_close(self) -> None:
         audio = FakeAudio(base_devices(), cached_default_loopback=22)
@@ -487,8 +508,8 @@ class WasapiBackendTests(unittest.TestCase):
         with (
             patch.object(
                 wasapi,
-                "_native_default_render_friendly_name",
-                return_value="Headset Earphone (New USB)",
+                "_native_default_render_endpoint",
+                return_value=wasapi.NativeRenderEndpoint("", "Headset Earphone (New USB)"),
             ),
             patch.object(wasapi, "DEVICE_CHECK_INTERVAL_SECONDS", 10.0),
         ):

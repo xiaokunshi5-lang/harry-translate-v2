@@ -140,7 +140,7 @@ class AudioRuntimeTests(unittest.TestCase):
         with (
             patch("app.audio.wasapi.WasapiBackend", FakeWasapiBackend),
             patch(
-                "app.audio.wasapi._native_default_render_friendly_name",
+                "app.audio.wasapi_native.native_default_render_friendly_name",
                 return_value=native_name,
             ),
         ):
@@ -179,6 +179,21 @@ class AudioRuntimeTests(unittest.TestCase):
         self.assertIsNone(runtime.mixer)
         self.assertTrue(microphone.closed)
         self.assertTrue(system.closed)
+
+    def test_same_named_default_switch_reopens_the_windows_audio_session(self) -> None:
+        runtime = self.start_runtime(FakeManager("system"))
+        self.addCleanup(runtime.stop)
+        prior = runtime.backends[0]
+        prior.reenumeration_error = AudioDeviceError("audio_device_reenumeration_required", "refresh")
+        replacement = AudioDeviceInfo(24, LOOPBACK.name, 2, 48_000.0, True)
+        FakeWasapiBackend.devices.append(replacement)
+        FakeWasapiBackend.loopback_device = replacement
+
+        self.refresh_runtime(runtime, "Speaker")
+
+        self.assertTrue(prior.closed)
+        self.assertEqual(runtime.backends[0].device, replacement.index)
+        self.assertEqual(runtime.diagnostics()["refresh_count"], 1)
 
     def test_system_mode_opens_only_loopback(self) -> None:
         manager = FakeManager("system")
