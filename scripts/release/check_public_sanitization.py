@@ -70,6 +70,25 @@ def known_hex_tokens(base: str) -> set[str]:
     return {line.strip() for line in result.stdout.splitlines() if line.strip()}
 
 
+def reachable_commit_hashes() -> set[str]:
+    """Return commits already present in the candidate's public history."""
+
+    result = subprocess.run(
+        ["git", "rev-list", "HEAD"],
+        cwd=ROOT,
+        text=True,
+        capture_output=True,
+        check=False,
+    )
+    if result.returncode != 0:
+        return set()
+    return {line.strip() for line in result.stdout.splitlines() if line.strip()}
+
+
+def is_reachable_commit_token(token: str, reachable_hashes: set[str]) -> bool:
+    return any(commit.startswith(token) for commit in reachable_hashes)
+
+
 def scan(range_spec: str) -> list[str]:
     findings: list[str] = []
     current_file = ""
@@ -77,6 +96,7 @@ def scan(range_spec: str) -> list[str]:
     if set(base) == {"0"}:
         base = "HEAD~1"
     known = known_hex_tokens(base)
+    reachable = reachable_commit_hashes()
     for line in git_diff(range_spec).splitlines():
         if line.startswith("+++ b/"):
             current_file = line[6:]
@@ -90,7 +110,11 @@ def scan(range_spec: str) -> list[str]:
             if not token.strip("0"):
                 # GitHub uses an all-zero SHA in first-push event payloads.
                 continue
-            if token not in known and token not in PUBLIC_HASH_ALLOWLIST:
+            if (
+                token not in known
+                and token not in PUBLIC_HASH_ALLOWLIST
+                and not is_reachable_commit_token(token, reachable)
+            ):
                 findings.append(
                     f"{current_file}: new short hex token (possible private commit hash): {token}"
                 )

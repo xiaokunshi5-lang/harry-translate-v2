@@ -1,13 +1,16 @@
 from __future__ import annotations
 
+import importlib.util
 import re
 import subprocess
+import sys
 import unittest
 from pathlib import Path
 
 
 ROOT = Path(__file__).resolve().parents[2]
 SELF = Path(__file__).resolve()
+SANITIZER = ROOT / "scripts" / "release" / "check_public_sanitization.py"
 
 
 class PublicReleaseHygieneTests(unittest.TestCase):
@@ -57,6 +60,31 @@ class PublicReleaseHygieneTests(unittest.TestCase):
         self.assertIn("QWEN_REALTIME_WS_URL=\n", example)
         self.assertIn("CHUNK_SIZE=800", example)
         self.assertNotIn("maas.aliyuncs.com", example)
+
+    def test_sanitizer_allows_only_reachable_commit_tokens(self) -> None:
+        spec = importlib.util.spec_from_file_location(
+            "check_public_sanitization_under_test",
+            SANITIZER,
+        )
+        self.assertIsNotNone(spec)
+        self.assertIsNotNone(spec.loader)
+        module = importlib.util.module_from_spec(spec)
+        sys.modules[spec.name] = module
+        self.addCleanup(sys.modules.pop, spec.name, None)
+        spec.loader.exec_module(module)
+
+        head = subprocess.run(
+            ["git", "rev-parse", "HEAD"],
+            cwd=ROOT,
+            text=True,
+            capture_output=True,
+            check=True,
+        ).stdout.strip()
+        reachable = module.reachable_commit_hashes()
+        self.assertTrue(module.is_reachable_commit_token(head[:12], reachable))
+        self.assertFalse(
+            module.is_reachable_commit_token("deadbeefcafe", reachable)
+        )
 
 
 if __name__ == "__main__":
