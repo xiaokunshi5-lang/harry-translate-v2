@@ -1,13 +1,16 @@
 from __future__ import annotations
 
 import json
+import os
 import re
+import stat
 import threading
 import unittest
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
 from app.main import create_app
+from app.secure_io import windows_owner_only_acl
 from app.transcript_exporter import SessionPersistenceManager
 
 
@@ -35,6 +38,47 @@ def entry(
 
 
 class SessionExporterTests(unittest.TestCase):
+    def assert_private_file(self, path: Path) -> None:
+        if os.name == "nt":
+            self.assertTrue(windows_owner_only_acl(path))
+        else:
+            self.assertEqual(stat.S_IMODE(path.stat().st_mode), 0o600)
+
+    def test_repeated_saves_keep_private_permissions(self) -> None:
+        with TemporaryDirectory() as temp:
+            root = Path(temp)
+            manager = SessionPersistenceManager(root)
+            for index in range(3):
+                manager.save(
+                    {
+                        "id": "session_acl_01",
+                        "clientSavedAt": 1000 + index,
+                        "entries": [entry(index + 1)],
+                    }
+                )
+            session_path = next((root / "exports").glob("session_*.json"))
+            self.assert_private_file(session_path)
+            self.assertEqual(manager.load("session_acl_01")["clientSavedAt"], 1002)
+
+    def test_existing_session_acl_is_repaired_on_load(self) -> None:
+        with TemporaryDirectory() as temp:
+            root = Path(temp)
+            manager = SessionPersistenceManager(root)
+            session_path = manager.exports_dir / "session_existing_01.json"
+            session_path.write_text(
+                json.dumps(
+                    {
+                        "id": "existing_01",
+                        "clientSavedAt": 1000,
+                        "entries": [entry(1)],
+                    },
+                    ensure_ascii=False,
+                ),
+                encoding="utf-8",
+            )
+            self.assertEqual(manager.load("existing_01")["id"], "existing_01")
+            self.assert_private_file(session_path)
+
     def test_single_session_routes_are_registered(self) -> None:
         with TemporaryDirectory() as temp:
             application = create_app(Path(temp), enable_audio_capture=False)

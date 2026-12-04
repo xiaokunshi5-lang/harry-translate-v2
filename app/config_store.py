@@ -7,11 +7,12 @@ import json
 import logging
 import os
 import re
-import tempfile
 import threading
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
+
+from app.secure_io import atomic_write_text, secure_file
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
 LOGGER = logging.getLogger(__name__)
@@ -98,31 +99,9 @@ def _strip_env_value(value: str) -> str:
 
 
 def _atomic_write_text(path: Path, content: str, mode: int = 0o600) -> None:
-    path.parent.mkdir(parents=True, exist_ok=True)
-    temp_name = ""
-    try:
-        with tempfile.NamedTemporaryFile(
-            mode="w",
-            encoding="utf-8",
-            newline="\n",
-            dir=path.parent,
-            prefix=f".{path.name}.",
-            suffix=".tmp",
-            delete=False,
-        ) as handle:
-            temp_name = handle.name
-            handle.write(content)
-            handle.flush()
-            os.fsync(handle.fileno())
-        os.chmod(temp_name, mode)
-        os.replace(temp_name, path)
-        os.chmod(path, mode)
-    finally:
-        if temp_name:
-            try:
-                Path(temp_name).unlink(missing_ok=True)
-            except OSError:
-                pass
+    """Compatibility wrapper for the shared secure atomic writer."""
+
+    atomic_write_text(path, content, mode=mode)
 
 
 def _deep_merge(base: dict[str, Any], patch: dict[str, Any]) -> dict[str, Any]:
@@ -205,7 +184,7 @@ class ConfigStore:
     def ensure_env_file(self) -> bool:
         with self._lock:
             if self.env_path.exists():
-                os.chmod(self.env_path, 0o600)
+                secure_file(self.env_path, 0o600)
                 return False
             if self.env_example_path.is_file():
                 content = self.env_example_path.read_text(encoding="utf-8")
@@ -293,6 +272,7 @@ class ConfigStore:
                 if create_if_missing:
                     self.save_settings(settings)
                 return settings
+            secure_file(self.settings_path, 0o600)
             try:
                 loaded = json.loads(self.settings_path.read_text(encoding="utf-8"))
             except (OSError, UnicodeError, json.JSONDecodeError):
