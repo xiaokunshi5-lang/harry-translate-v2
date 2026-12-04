@@ -78,12 +78,15 @@ Python 看门狗和项目契约。Windows verifier 只运行临时 Git 夹具，
 | Sidecar 静态检查 | `SIDECAR-CHECK PASS`，250 词 |
 | 包结构静态检查 | `PACKAGE-CHECK PASS` |
 | macOS 打包 dry-run | PASS，`adhoc_local`，未公证 |
-| Python 看门狗 | 门禁 0-5 全绿；`0.000640 -> 0.000626 ms` |
-| Bash 看门狗兼容入口 | 门禁 0-5 全绿；`0.000640 -> 0.000641 ms` |
+| Python 看门狗 | 门禁 0-5 全绿；`0.000640 -> 0.000655 ms` |
+| Bash 看门狗兼容入口 | 同阈值重跑后门禁 0-5 全绿；`0.000640 -> 0.000653 ms` |
 | Stage 1 验证包生成器 | `STAGE VALIDATION CHECK PASS` |
 | Stage 1 ZIP 完整性 | `unzip -t` PASS；包内 SHA-256 逐文件 PASS |
 
 性能门禁保持 `BENCH_THRESHOLD=3`、`PERF_CRITICAL=1`，没有豁免或放宽。
+Bash 兼容入口曾出现一次 `0.000669 ms` 的边缘失败；随后在未改阈值、未改
+热路径的情况下重跑为 `0.000653 ms`。该失败保留在过程记录中，不作为
+通过证据。
 
 ## 保持不变
 
