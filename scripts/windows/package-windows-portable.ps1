@@ -35,6 +35,32 @@ $sidecarEntry = Join-Path $staging.FullName "harry-sidecar.exe"
 try {
     Copy-Item -LiteralPath $sidecar -Destination $sidecarEntry
     Compress-Archive -LiteralPath ($package + @($sidecarEntry)) -DestinationPath $temporary -CompressionLevel Optimal
+    Add-Type -AssemblyName System.IO.Compression.FileSystem
+    $inputs = $package + @($sidecarEntry)
+    $zip = [IO.Compression.ZipFile]::OpenRead($temporary)
+    try {
+        if ($zip.Entries.Count -ne $inputs.Count) {
+            throw "Portable ZIP contains an unexpected number of entries."
+        }
+        foreach ($file in $inputs) {
+            $name = [IO.Path]::GetFileName($file)
+            $entry = $zip.GetEntry($name)
+            if ($null -eq $entry) {
+                throw "Portable ZIP is missing its root entry $name."
+            }
+            $stream = $entry.Open()
+            try {
+                $source = if ($file -eq $sidecarEntry) { $sidecar } else { $file }
+                if ((Get-FileHash -InputStream $stream).Hash -cne (Get-FileHash -LiteralPath $source).Hash) {
+                    throw "Portable ZIP entry $name differs from the build input."
+                }
+            } finally {
+                $stream.Dispose()
+            }
+        }
+    } finally {
+        $zip.Dispose()
+    }
     Move-Item -LiteralPath $temporary -Destination $archive -Force
 } finally {
     if (Test-Path -LiteralPath $sidecarEntry -PathType Leaf) {
