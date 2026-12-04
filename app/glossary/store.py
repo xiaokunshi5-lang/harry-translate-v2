@@ -124,9 +124,16 @@ class GlossaryStore:
         self.init_ms = 0.0
 
         started = time.perf_counter()
-        self._load_permanent()
-        self._load_packs(CURATED_PACK_IDS)
-        self._enabled_packs = self._read_enabled_packs()
+        try:
+            config = self._read_json(self._config_path)
+        except Exception as error:
+            self._record_error("config/glossary.json", error)
+            self._record_error("glossary_config", error)
+            config = {}
+        self._load_permanent(config)
+        pack_paths = sorted(self._bank_dir.glob("*.json"))
+        self._load_packs(CURATED_PACK_IDS, pack_paths)
+        self._enabled_packs = self._configured_packs(config, pack_paths)
         self._rebuild_static_cache()
         self._rebuild_static_engine()
         self._rebuild_dynamic_engine()
@@ -167,17 +174,13 @@ class GlossaryStore:
         _ = timeout
         return self.loading_stage == "all_packs_ready"
 
-    def _read_enabled_packs(self) -> set[str]:
-        pack_ids = {path.stem for path in self._bank_dir.glob("*.json")}
-        try:
-            data = self._read_json(self._config_path)
-            configured = data.get("_enabled_packs")
-            if isinstance(configured, list):
-                configured_ids = {str(item) for item in configured}
-                return pack_ids.intersection(configured_ids)
-        except Exception as error:
-            self._record_error("glossary_config", error)
-        return set(pack_ids)
+    @staticmethod
+    def _configured_packs(config: dict[str, Any], pack_paths: list[Path]) -> set[str]:
+        pack_ids = {path.stem for path in pack_paths}
+        configured = config.get("_enabled_packs")
+        if isinstance(configured, list):
+            pack_ids.intersection_update(str(item) for item in configured)
+        return pack_ids
 
     @staticmethod
     def _read_json(path: Path) -> dict[str, Any]:
@@ -207,13 +210,7 @@ class GlossaryStore:
         with self._lock:
             self._errors.append(f"{pack_id}: {type(error).__name__}")
 
-    def _load_permanent(self) -> None:
-        try:
-            data = self._read_json(self._config_path)
-        except Exception as error:
-            self._record_error("config/glossary.json", error)
-            return
-
+    def _load_permanent(self, data: dict[str, Any]) -> None:
         # 1. Flat ASR fixes (default zh, or nested dict[lang, dict])
         raw_asr = data.get("asr_fixes", {})
         if isinstance(raw_asr, dict):
@@ -315,9 +312,9 @@ class GlossaryStore:
                         lang_key=str(lang_key),
                     )
 
-    def _load_packs(self, pack_ids: Iterable[str]) -> None:
+    def _load_packs(self, pack_ids: Iterable[str], pack_paths: list[Path]) -> None:
         allowed_pack_ids = set(pack_ids)
-        for path in sorted(self._bank_dir.glob("*.json")):
+        for path in pack_paths:
             if path.stem not in allowed_pack_ids:
                 continue
             try:
@@ -342,8 +339,8 @@ class GlossaryStore:
                 priority = 2 if path.stem in CURATED_PACK_IDS else 3
                 scope = "base" if path.stem == "00_base_emergency" else "bank"
                 for category in CATEGORIES:
+                    bucket, lang_key, legacy_cat = normalize_bucket_and_lang(category)
                     for source, target in data.get(category, {}).items():
-                        bucket, lang_key, legacy_cat = normalize_bucket_and_lang(category)
                         self._add_raw_entry(
                             {"source": source, "target": target},
                             legacy_cat,
