@@ -1,0 +1,18 @@
+# Reviewed synthetic test fixtures in historical commits.
+# Each fingerprint binds one commit, path, rule, and line.
+236db0a691e00a6397398769a85660f05fc80156:tests/unit/test_bootstrap_config.py:generic-api-key:141
+7d3df1b47cf7e8b2df3369c5b7acc90e52e22554:tests/core_regression/test_dual_audio_dsp.py:generic-api-key:99
+7d3df1b47cf7e8b2df3369c5b7acc90e52e22554:tests/core_regression/test_main_fastpath.py:generic-api-key:315
+7d3df1b47cf7e8b2df3369c5b7acc90e52e22554:tests/core_regression/test_main_fastpath.py:generic-api-key:348
+7d3df1b47cf7e8b2df3369c5b7acc90e52e22554:tests/core_regression/test_main_fastpath.py:generic-api-key:364
+7d3df1b47cf7e8b2df3369c5b7acc90e52e22554:tests/core_regression/test_main_fastpath.py:generic-api-key:398
+7d3df1b47cf7e8b2df3369c5b7acc90e52e22554:tests/core_regression/test_main_fastpath.py:generic-api-key:411
+7d3df1b47cf7e8b2df3369c5b7acc90e52e22554:tests/core_regression/test_qwen_adapter.py:generic-api-key:183
+7d3df1b47cf7e8b2df3369c5b7acc90e52e22554:tests/core_regression/test_qwen_adapter.py:generic-api-key:226
+7d3df1b47cf7e8b2df3369c5b7acc90e52e22554:tests/core_regression/test_qwen_adapter.py:generic-api-key:251
+7d3df1b47cf7e8b2df3369c5b7acc90e52e22554:tests/core_regression/test_qwen_adapter.py:generic-api-key:297
+7d3df1b47cf7e8b2df3369c5b7acc90e52e22554:tests/core_regression/test_qwen_adapter.py:generic-api-key:310
+7d3df1b47cf7e8b2df3369c5b7acc90e52e22554:tests/core_regression/test_qwen_adapter.py:generic-api-key:340
+7d3df1b47cf7e8b2df3369c5b7acc90e52e22554:tests/unit/test_bootstrap_config.py:generic-api-key:113
+7d3df1b47cf7e8b2df3369c5b7acc90e52e22554:tests/unit/test_bootstrap_config.py:generic-api-key:28
+7d3df1b47cf7e8b2df3369c5b7acc90e52e22554:tests/unit/test_bootstrap_config.py:generic-api-key:428
