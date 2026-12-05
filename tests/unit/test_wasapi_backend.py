@@ -427,6 +427,72 @@ class WasapiBackendTests(unittest.TestCase):
 
         candidate.close()
 
+    def test_loopback_reopen_failure_signals_reenumeration_after_three_attempts(self) -> None:
+        """A wedged loopback reopen must reset shared PortAudio, not spin forever."""
+
+        audio = FakeAudio(base_devices())
+        calls: list[tuple[wasapi.WasapiBackend, int]] = []
+        signaled = threading.Event()
+        name = audio.devices[22]["name"].removesuffix(" [Loopback]")
+        endpoint = wasapi.NativeRenderEndpoint("speaker-a", name)
+
+        def on_reenumeration(backend: wasapi.WasapiBackend) -> None:
+            calls.append((backend, len(audio.open_calls)))
+            signaled.set()
+
+        # AudioRuntime maps this loopback callback to its "system" refresh source.
+        candidate = wasapi.WasapiBackend(
+            module=make_module(audio),
+            on_reenumeration_required=on_reenumeration,
+        )
+        self.addCleanup(candidate.close)
+        with patch.object(
+            wasapi,
+            "_native_default_render_endpoint",
+            return_value=endpoint,
+        ):
+            candidate.open_stream(device=22, callback=lambda _pcm: None)
+        candidate._stop_event.set()
+        if candidate._watchdog is not None:
+            candidate._watchdog.join(timeout=1.0)
+        candidate._watchdog = None
+        candidate._stop_event.clear()
+
+        opens_before = len(audio.open_calls)
+        audio.fail_open_times = 10**6
+        recovery = threading.Thread(target=candidate._recover_until_ready, daemon=True)
+        try:
+            with (
+                patch.object(
+                    wasapi,
+                    "_native_default_render_endpoint",
+                    return_value=endpoint,
+                ),
+                patch.object(wasapi, "RECOVERY_BACKOFF_MIN_SECONDS", 0.01),
+                patch.object(wasapi, "RECOVERY_BACKOFF_MAX_SECONDS", 0.01),
+                patch.object(wasapi, "DEVICE_CHECK_INTERVAL_SECONDS", 0.01),
+            ):
+                recovery.start()
+                self.assertTrue(
+                    signaled.wait(1.5),
+                    "loopback reopen never requested re-enumeration",
+                )
+                recovery.join(timeout=1.0)
+        finally:
+            candidate._stop_event.set()
+            recovery.join(timeout=1.0)
+
+        self.assertFalse(recovery.is_alive())
+        self.assertEqual(len(calls), 1)
+        self.assertIs(calls[0][0], candidate)
+        self.assertTrue(calls[0][0].is_loopback)
+        self.assertEqual(calls[0][1] - opens_before, 3)
+        self.assertIsNotNone(candidate.reenumeration_error)
+        self.assertEqual(
+            candidate.reenumeration_error.code,
+            "audio_device_reenumeration_required",
+        )
+
     def test_watchdog_inactive_stream_signals_new_native_default_once(self) -> None:
         audio = FakeAudio(base_devices(), cached_default_loopback=22)
         calls: list[wasapi.WasapiBackend] = []

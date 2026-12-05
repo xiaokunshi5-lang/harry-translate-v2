@@ -38,6 +38,7 @@ RECOVERY_INTERVAL_SECONDS = 0.25
 RECOVERY_BACKOFF_MIN_SECONDS = 0.2
 RECOVERY_BACKOFF_MAX_SECONDS = 2.0
 DEVICE_CHECK_INTERVAL_SECONDS = 1.0
+LOOPBACK_REENUMERATION_FAILURE_THRESHOLD = 3
 INPUT_REENUMERATION_FAILURE_THRESHOLD = 3
 INPUT_REENUMERATION_COOLDOWN_SECONDS = 5.0
 VIRTUAL_INPUT_KEYWORDS = (
@@ -773,8 +774,10 @@ class WasapiBackend(AudioCaptureBackend):
             return True
         return False
 
-    def _note_reenumeration_required(self, native_name: str, endpoint_id: str = "") -> None:
-        """Record an endpoint that PortAudio has not enumerated yet.
+    def _note_reenumeration_required(
+        self, native_name: str, endpoint_id: str = "", *, detail: str = ""
+    ) -> None:
+        """Request a coordinated refresh when the cached WASAPI host cannot recover.
 
         PortAudio rebuilds its device list only in ``Pa_Initialize()``.  A
         hot-plugged endpoint needs a coordinated re-init of the shared PyAudio
@@ -788,7 +791,7 @@ class WasapiBackend(AudioCaptureBackend):
         self._pending_reenumeration_name = identity
         error = AudioDeviceError(
             "audio_device_reenumeration_required",
-            f"Windows 默认播放设备已切换到 {native_name}，但音频库尚未枚举该端点",
+            detail or f"Windows 默认播放设备已切换到 {native_name}，但音频库尚未枚举该端点",
             "需要重新初始化 Windows 音频设备列表后重试。",
         )
         self.reenumeration_error = error
@@ -889,6 +892,7 @@ class WasapiBackend(AudioCaptureBackend):
 
     def _recover_until_ready(self) -> bool:
         backoff = RECOVERY_BACKOFF_MIN_SECONDS
+        loopback_failures = 0
         while not self._stop_event.is_set() and self._running:
             try:
                 if self._is_loopback:
@@ -909,7 +913,22 @@ class WasapiBackend(AudioCaptureBackend):
                     if isinstance(error, AudioDeviceError)
                     else _wrap_backend_error(self.name, error, device=self._device_index)
                 )
-                if not self._is_loopback and self._strict_device:
+                if self._is_loopback and self._on_reenumeration_required is not None:
+                    loopback_failures += 1
+                    if loopback_failures >= LOOPBACK_REENUMERATION_FAILURE_THRESHOLD:
+                        # An endpoint may still be listed even when the shared host
+                        # cannot reopen it after a rapid default-device switch.
+                        endpoint = _native_default_render_endpoint()
+                        name = endpoint.friendly_name if endpoint else self._device_name
+                        endpoint_id = endpoint.endpoint_id if endpoint else ""
+                        self._note_reenumeration_required(
+                            name,
+                            endpoint_id,
+                            detail=f"Windows 回环设备连续重建失败: {name}; {self.last_error}",
+                        )
+                        self._stop_event.wait(DEVICE_CHECK_INTERVAL_SECONDS)
+                        return False
+                elif not self._is_loopback and self._strict_device:
                     self._strict_recovery_failures += 1
                     if (
                         self._strict_recovery_failures
