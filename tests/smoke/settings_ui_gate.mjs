@@ -3,6 +3,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { createRequire } from "node:module";
 import { resolveBrowser } from "./smoke_browser.mjs";
+import { verifyInterfaceLayout } from "./interface_locale_ui.mjs";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const root = path.resolve(here, "..", "..");
@@ -31,7 +32,7 @@ try {
     { name: "tablet", width: 768, height: 640 },
     { name: "native-settings-min", width: 820, height: 580, native: true },
   ]) {
-    const page = await browser.newPage({ viewport });
+    const page = await browser.newPage({ viewport, locale: "zh-CN" });
     if (viewport.native) {
       await page.addInitScript(
         ({ baseUrl }) => {
@@ -238,6 +239,7 @@ try {
     });
     await page.close();
   }
+  await verifyInterfaceLayout(browser, baseUrl, outputDir);
 } finally {
   await browser.close();
 }

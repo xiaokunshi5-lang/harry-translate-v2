@@ -1,3 +1,4 @@
+import { useLocale } from "../../i18n/Locale";
 import type { ReactNode } from "react";
 import { Cpu, Sparkles } from "lucide-react";
 import type {
@@ -26,6 +27,7 @@ export function GlossaryInsightsPanel({
   draft: UserSettings;
   onImmediate: (patch: Partial<UserSettings>, debounceMs?: number) => void;
 }) {
+  const { t } = useLocale();
   const correctionMode = draft.correction_mode ?? "llm";
   const correctionModel = draft.correction_model ?? "qwen-turbo";
   const summaryMode = draft.summary_mode ?? "bailian";
@@ -35,12 +37,12 @@ export function GlossaryInsightsPanel({
     <div className="settings-panel-stack">
       <GlossaryPanel headerAction={headerAction} />
 
-      <SettingsSection title="旁路能力">
+      <SettingsSection title={t("旁路能力")}>
         <SettingsField
-          label="静默口误纠错"
+          label={t("静默口误纠错")}
         >
           <Toggle
-            label="静默口误纠错"
+            label={t("静默口误纠错")}
             checked={draft.correction_enabled}
             onChange={(value) =>
               onImmediate({ correction_enabled: value })
@@ -48,25 +50,25 @@ export function GlossaryInsightsPanel({
           />
         </SettingsField>
         <SettingsField
-          label="纠错模式"
+          label={t("纠错模式")}
         >
           <Segmented<CorrectionMode>
-            label="纠错模式"
+            label={t("纠错模式")}
             value={correctionMode}
             onChange={(value) =>
               onImmediate({ correction_mode: value })
             }
             options={[
-              { value: "llm", label: "轻量模型" },
-              { value: "rules", label: "纯规则" },
+              { value: "llm", label: t("轻量模型") },
+              { value: "rules", label: t("纯规则") },
             ]}
           />
         </SettingsField>
         <SettingsField
-          label="轻量模型"
+          label={t("轻量模型")}
         >
           <Select
-            ariaLabel="轻量纠错模型"
+            ariaLabel={t("轻量纠错模型")}
             value={correctionModel}
             disabled={
               !draft.correction_enabled || correctionMode !== "llm"
@@ -84,43 +86,43 @@ export function GlossaryInsightsPanel({
         <div className="settings-feature-card">
           <Cpu size={21} />
           <span>
-            <strong>当前旁路状态</strong>
+            <strong>{t("当前旁路状态")}</strong>
             <small>
               {draft.correction_enabled
-                ? `${correctionMode === "llm" ? correctionModel : "纯规则"} · ${draft.correction_gap_ms ?? 1500} ms 节拍`
-                : "已关闭 · 0 请求 · 0 后台执行"}
+                ? t("{0} · {1} ms 节拍", correctionMode === "llm" ? correctionModel : t("纯规则"), draft.correction_gap_ms ?? 1500)
+                : t("已关闭 · 0 请求 · 0 后台执行")}
             </small>
           </span>
-          <em>{draft.correction_enabled ? "静默运行" : "已关闭"}</em>
+          <em>{draft.correction_enabled ? t("静默运行") : t("已关闭")}</em>
         </div>
         <SettingsField
-          label="隐藏式重点总结"
-          help="开启后仅在屏幕边缘出现 48px 小图标"
+          label={t("隐藏式重点总结")}
+          help={t("开启后仅在屏幕边缘出现 48px 小图标")}
         >
           <Toggle
-            label="隐藏式重点总结"
+            label={t("隐藏式重点总结")}
             checked={draft.summary_enabled}
             onChange={(value) =>
               onImmediate({ summary_enabled: value })
             }
           />
         </SettingsField>
-        <SettingsField label="总结模式">
+        <SettingsField label={t("总结模式")}>
           <Segmented<SummaryMode>
-            label="总结模式"
+            label={t("总结模式")}
             value={summaryMode}
             onChange={(value) =>
               onImmediate({ summary_mode: value })
             }
             options={[
-              { value: "bailian", label: "百炼模型" },
-              { value: "rules", label: "纯规则" },
+              { value: "bailian", label: t("百炼模型") },
+              { value: "rules", label: t("纯规则") },
             ]}
           />
         </SettingsField>
-        <SettingsField label="总结模型">
+        <SettingsField label={t("总结模型")}>
           <Select
-            ariaLabel="总结模型"
+            ariaLabel={t("总结模型")}
             value={summaryModel}
             disabled={!draft.summary_enabled || summaryMode !== "bailian"}
             onChange={(value) =>
@@ -133,27 +135,27 @@ export function GlossaryInsightsPanel({
             <option value="qwen-flash">qwen-flash</option>
           </Select>
         </SettingsField>
-        <SettingsField label="最少词数">
+        <SettingsField label={t("最少词数")}>
           <Slider
             value={draft.summary_min_words ?? 120}
             min={60}
             max={400}
             step={10}
-            suffix=" 词"
-            ariaLabel="总结最少词数"
+            suffix={` ${t("词")}`}
+            ariaLabel={t("总结最少词数")}
             onChange={(value) =>
               onImmediate({ summary_min_words: value }, 180)
             }
           />
         </SettingsField>
-        <SettingsField label="最短间隔">
+        <SettingsField label={t("最短间隔")}>
           <Slider
             value={draft.summary_min_interval_sec ?? 30}
             min={10}
             max={120}
             step={5}
-            suffix=" 秒"
-            ariaLabel="总结最短间隔"
+            suffix={` ${t("秒")}`}
+            ariaLabel={t("总结最短间隔")}
             onChange={(value) =>
               onImmediate({ summary_min_interval_sec: value }, 180)
             }
@@ -162,14 +164,14 @@ export function GlossaryInsightsPanel({
         <div className="settings-feature-card">
           <Sparkles size={21} />
           <span>
-            <strong>隐藏式重点总结</strong>
+            <strong>{t("隐藏式重点总结")}</strong>
             <small>
               {draft.summary_enabled
-                ? `${summaryMode === "bailian" ? summaryModel : "纯规则"} · ${draft.summary_min_words ?? 120} 词 / ${draft.summary_min_interval_sec ?? 30} 秒`
-                : "出厂默认关闭 · 0 请求 · 0 后台任务"}
+                ? t("{0} · {1} 词 / {2} 秒", summaryMode === "bailian" ? summaryModel : t("纯规则"), draft.summary_min_words ?? 120, draft.summary_min_interval_sec ?? 30)
+                : t("出厂默认关闭 · 0 请求 · 0 后台任务")}
             </small>
           </span>
-          <em>{draft.summary_enabled ? "已开启" : "已关闭"}</em>
+          <em>{draft.summary_enabled ? t("已开启") : t("已关闭")}</em>
         </div>
       </SettingsSection>
     </div>

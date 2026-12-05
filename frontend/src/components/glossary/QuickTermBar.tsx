@@ -1,3 +1,4 @@
+import { useLocale, type Message } from "../../i18n/Locale";
 import { Select } from "../settings/Controls";
 import { ArrowLeftRight, BookmarkPlus, Plus, Trash2, X } from "lucide-react";
 import { useCallback, useEffect, useId, useRef, useState, type FormEvent } from "react";
@@ -11,11 +12,11 @@ import type { GlossaryBucket, GlossaryEntry } from "../../shared/types";
 
 interface DirectionOption {
   id: string;
-  label: string;
+  label: Message;
   bucket: GlossaryBucket;
   langKey: string;
-  sourcePlaceholder: string;
-  targetPlaceholder: string;
+  sourcePlaceholder: Message;
+  targetPlaceholder: Message;
 }
 
 const DIRECTION_OPTIONS: DirectionOption[] = [
@@ -144,6 +145,7 @@ export function QuickTermBar({
   defaultOptionId = "terms_trans:zh->en",
   onChanged,
 }: QuickTermBarProps) {
+  const { t } = useLocale();
   const [internalOpen, setInternalOpen] = useState(defaultOpen);
   const isOpen = open ?? internalOpen;
   const [optionId, setOptionId] = useState(defaultOptionId);
@@ -211,7 +213,7 @@ export function QuickTermBar({
     event.preventDefault();
     const [resolvedSource, resolvedTarget] = splitShorthand(source, target);
     if (!resolvedSource || !resolvedTarget) {
-      setError("请输入原词与目标词（支持 原词=目标词）");
+      setError(t("请输入原词与目标词（支持 原词=目标词）"));
       return;
     }
     setSubmitting(true);
@@ -227,9 +229,7 @@ export function QuickTermBar({
       setSource("");
       setTarget("");
       setNotice(
-        `已热生效 (${response.elapsed_ms.toFixed(1)} ms${
-          response.pushed_channels.length > 0 ? " · 云端零断连同步" : ""
-        })`,
+        t("已热生效 ({0} ms{1})", response.elapsed_ms.toFixed(1), response.pushed_channels.length > 0 ? " · 云端零断连同步" : ""),
       );
       onChanged?.();
     } catch (err) {
@@ -249,7 +249,7 @@ export function QuickTermBar({
         lang_key: item.lang_key || "zh->en",
       });
       setSessionItems(response.session_items);
-      setNotice(`已存为永久词：${item.source}`);
+      setNotice(t("已存为永久词：{0}", item.source));
       onChanged?.();
     } catch (err) {
       setError(err instanceof Error ? err.message : "promote_failed");
@@ -261,7 +261,7 @@ export function QuickTermBar({
     try {
       const response = await clearSessionGlossaryTerms();
       setSessionItems(response.session_items);
-      setNotice("已清空本场临时词（未改磁盘）");
+      setNotice(t("已清空本场临时词（未改磁盘）"));
       onChanged?.();
     } catch (err) {
       setError(err instanceof Error ? err.message : "clear_failed");
@@ -275,18 +275,18 @@ export function QuickTermBar({
   return (
     <section
       className={`quick-term-bar${compact ? " quick-term-bar--compact" : ""}`}
-      aria-label="快捷临时词会话注入条"
+      aria-label={t("快捷临时词会话注入条")}
     >
       <div className="quick-term-bar__header">
         <span>
-          <strong>随手快捷词条 (P0 本场生效)</strong>
-          <small>全方向热注入 · ⌘⇧G 开关</small>
+          <strong>{t("随手快捷词条 (P0 本场生效)")}</strong>
+          <small>{t("全方向热注入 · ⌘⇧G 开关")}</small>
         </span>
         {onOpenChange || !defaultOpen ? (
           <button
             type="button"
             className="quick-term-bar__close"
-            aria-label="收起快捷词条"
+            aria-label={t("收起快捷词条")}
             onClick={() => setOpenState(false)}
           >
             <X size={15} />
@@ -298,13 +298,13 @@ export function QuickTermBar({
         <label className="quick-term-bar__direction" htmlFor={selectId}>
           <Select
             id={selectId}
-            ariaLabel="词条方向与类型"
+            ariaLabel={t("词条方向与类型")}
             value={optionId}
             onChange={setOptionId}
           >
             {DIRECTION_OPTIONS.map((item) => (
               <option key={item.id} value={item.id}>
-                {item.label}
+                {t(item.label)}
               </option>
             ))}
           </Select>
@@ -313,16 +313,16 @@ export function QuickTermBar({
         <input
           ref={sourceInputRef}
           type="text"
-          aria-label="原词"
+          aria-label={t("原词")}
           value={source}
-          placeholder={selectedOption.sourcePlaceholder}
+          placeholder={t(selectedOption.sourcePlaceholder)}
           onChange={(event) => setSource(event.target.value)}
         />
 
         <button
           type="button"
           className="quick-term-bar__swap"
-          aria-label="互换原词与目标词"
+          aria-label={t("互换原词与目标词")}
           onClick={handleSwap}
         >
           <ArrowLeftRight size={14} />
@@ -330,9 +330,9 @@ export function QuickTermBar({
 
         <input
           type="text"
-          aria-label="目标词"
+          aria-label={t("目标词")}
           value={target}
-          placeholder={selectedOption.targetPlaceholder}
+          placeholder={t(selectedOption.targetPlaceholder)}
           onChange={(event) => setTarget(event.target.value)}
         />
 
@@ -341,9 +341,7 @@ export function QuickTermBar({
           className="settings-button settings-button--primary"
           disabled={submitting}
         >
-          <Plus size={15} />
-          注入本场
-        </button>
+          <Plus size={15} />{t("注入本场")}</button>
       </form>
 
       {notice || error ? (
@@ -365,7 +363,7 @@ export function QuickTermBar({
               </strong>
               <button
                 type="button"
-                aria-label={`存为永久词 ${item.source}`}
+                aria-label={t("存为永久词 {0}", item.source)}
                 onClick={() => void handlePromote(item)}
               >
                 <BookmarkPlus size={13} />
@@ -377,9 +375,7 @@ export function QuickTermBar({
             className="quick-term-bar__clear"
             onClick={() => void handleClear()}
           >
-            <Trash2 size={13} />
-            清空本场
-          </button>
+            <Trash2 size={13} />{t("清空本场")}</button>
         </div>
       ) : null}
     </section>

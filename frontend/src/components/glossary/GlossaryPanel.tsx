@@ -1,3 +1,4 @@
+import { useLocale, type Message } from "../../i18n/Locale";
 import type { ReactNode } from "react";
 import {
   BookmarkPlus,
@@ -29,7 +30,7 @@ type Category =
   | "asr_fixes"
   | "target_fixes";
 
-const CATEGORIES: Array<{ id: Category; label: string }> = [
+const CATEGORIES: Array<{ id: Category; label: Message }> = [
   { id: "all", label: "全部" },
   { id: "terms_zh_to_en", label: "中→英" },
   { id: "terms_en_to_zh", label: "英→中" },
@@ -38,6 +39,7 @@ const CATEGORIES: Array<{ id: Category; label: string }> = [
 ];
 
 export function GlossaryPanel({ headerAction }: { headerAction?: ReactNode }) {
+  const { t } = useLocale();
   const [packs, setPacks] = useState<GlossaryPack[]>([]);
   const [quota, setQuota] = useState<GlossaryQuota>({
     cloud_cap: 250,
@@ -129,8 +131,8 @@ export function GlossaryPanel({ headerAction }: { headerAction?: ReactNode }) {
     <>
       <SettingsSection
         headerAction={headerAction}
-        title="快捷临时词会话注入"
-        description="支持全方向即时热更新本地区间锁自动机与云端会话语料，字幕画面保持纯净无标红。"
+        title={t("快捷临时词会话注入")}
+        description={t("支持全方向即时热更新本地区间锁自动机与云端会话语料，字幕画面保持纯净无标红。")}
       >
         <div className="glossary-quickbar-wrap">
           <QuickTermBar defaultOpen onChanged={() => void load()} />
@@ -138,23 +140,21 @@ export function GlossaryPanel({ headerAction }: { headerAction?: ReactNode }) {
       </SettingsSection>
 
       <SettingsSection
-        title="本场临时词 (P0)"
-        description="仅在当前会话生效，可单条升格为永久自定义词 (P1)，或会后一键清空（零写盘）。"
+        title={t("本场临时词 (P0)")}
+        description={t("仅在当前会话生效，可单条升格为永久自定义词 (P1)，或会后一键清空（零写盘）。")}
       >
         <div className="glossary-session-toolbar">
-          <small>当前本场词条：{sessionItems.length} 条</small>
+          <small>{t("本场词条数：{0}", sessionItems.length)}</small>
           <button
             type="button"
             className="settings-button"
             disabled={sessionItems.length === 0}
             onClick={() => void onClearSession()}
           >
-            <Trash2 size={14} />
-            清空本场临时词
-          </button>
+            <Trash2 size={14} />{t("清空本场临时词")}</button>
         </div>
         {sessionItems.length === 0 ? (
-          <p className="glossary-empty-hint">暂无本场临时词，可在上方注入条随手添加。</p>
+          <p className="glossary-empty-hint">{t("暂无本场临时词，可在上方注入条随手添加。")}</p>
         ) : (
           <ul className="glossary-session-list">
             {sessionItems.map((entry) => (
@@ -173,33 +173,30 @@ export function GlossaryPanel({ headerAction }: { headerAction?: ReactNode }) {
                   className="settings-button"
                   onClick={() => void onPromote(entry)}
                 >
-                  <BookmarkPlus size={14} />
-                  存为永久词
-                </button>
+                  <BookmarkPlus size={14} />{t("存为永久词")}</button>
               </li>
             ))}
           </ul>
         )}
       </SettingsSection>
 
-      <SettingsSection title="会议词库" description="锁定应急包与日常精选包同步装载，云端只发送预算内词条。">
+      <SettingsSection title={t("会议词库")} description={t("锁定应急包与日常精选包同步装载，云端只发送预算内词条。")}>
         <div className="settings-feature-card">
           <BookOpenText size={21} />
           <span>
-            <strong>250 条精选常驻词与 4 KB 线预算</strong>
-            <small>
-              本地 {quota.local_terms.toLocaleString()} / 活跃 {quota.active_terms.toLocaleString()} / 上限{" "}
-              {quota.cloud_cap} / 线载荷 {quota.wire_bytes} B
+            <strong>{t("250 条精选常驻词与 4 KB 线预算")}</strong>
+            <small>{t("本地")} {quota.local_terms.toLocaleString()} {t("/ 活跃")} {quota.active_terms.toLocaleString()} {t("/ 上限")}{" "}
+              {quota.cloud_cap} {t("/ 线载荷")} {quota.wire_bytes} B
             </small>
           </span>
-          <em>{error ? "读取失败" : loading ? "装载中" : packs.length === 0 ? "无词包" : loadingStage === "all_packs_ready" ? "已挂载" : "装载中"}</em>
+          <em>{error ? t("读取失败") : loading ? t("装载中") : packs.length === 0 ? t("无词包") : loadingStage === "all_packs_ready" ? t("已挂载") : t("装载中")}</em>
         </div>
       </SettingsSection>
 
-      <SettingsSection title="词包管理" description="00 基础包锁定，01 为日常高频精选包。">
+      <SettingsSection title={t("词包管理")} description={t("00 基础包锁定，01 为日常高频精选包。")}>
         {packs.length === 0 ? (
           <p className="glossary-empty-hint" role="status">
-            {loading ? "正在读取词包…" : error ? "词包加载失败" : "暂无可用词包"}
+            {loading ? t("正在读取词包…") : error ? t("词包加载失败") : t("暂无可用词包")}
           </p>
         ) : (
           <div className="glossary-pack-grid">
@@ -216,7 +213,7 @@ export function GlossaryPanel({ headerAction }: { headerAction?: ReactNode }) {
                     {pack.locked ? <Lock size={14} /> : null}
                     {pack.name}
                   </strong>
-                  <small>{pack.terms_count.toLocaleString()} 词</small>
+                  <small>{pack.terms_count.toLocaleString()} {t("词")}</small>
                 </span>
               </label>
             ))}
@@ -224,7 +221,7 @@ export function GlossaryPanel({ headerAction }: { headerAction?: ReactNode }) {
         )}
       </SettingsSection>
 
-      <SettingsSection title="词条明细" description="三表物理隔离与单遍区间锁匹配，分页请求单页 100 条。">
+      <SettingsSection title={t("词条明细")} description={t("三表物理隔离与单遍区间锁匹配，分页请求单页 100 条。")}>
         <div className="glossary-category-tabs">
           {CATEGORIES.map((item) => {
             const countValue =
@@ -239,7 +236,7 @@ export function GlossaryPanel({ headerAction }: { headerAction?: ReactNode }) {
                   setPage(0);
                 }}
               >
-                {item.label}
+                {t(item.label)}
                 {countValue > 0 ? ` (${countValue.toLocaleString()})` : ""}
               </button>
             );
@@ -249,9 +246,9 @@ export function GlossaryPanel({ headerAction }: { headerAction?: ReactNode }) {
           <Search size={16} />
           <input
             type="search"
-            aria-label="搜索中英文词条"
+            aria-label={t("搜索中英文词条")}
             value={query}
-            placeholder="搜索中英文词条"
+            placeholder={t("搜索中英文词条")}
             onChange={(event) => {
               setQuery(event.target.value);
               setPage(0);
@@ -260,8 +257,7 @@ export function GlossaryPanel({ headerAction }: { headerAction?: ReactNode }) {
         </div>
         {loading ? (
           <div className="glossary-loading">
-            <LoaderCircle size={18} className="spin" /> 正在读取词条
-          </div>
+            <LoaderCircle size={18} className="spin" /> {t("正在读取词条")}</div>
         ) : (
           <ul className="glossary-term-list">
             {items.map((entry) => (
@@ -285,8 +281,7 @@ export function GlossaryPanel({ headerAction }: { headerAction?: ReactNode }) {
             disabled={page === 0}
             onClick={() => setPage((value) => value - 1)}
           >
-            <ChevronLeft size={16} /> 上一页
-          </button>
+            <ChevronLeft size={16} /> {t("上一页")}</button>
           <span>
             {page + 1} / {Math.max(1, Math.ceil(total / 100))}
           </span>
@@ -294,8 +289,7 @@ export function GlossaryPanel({ headerAction }: { headerAction?: ReactNode }) {
             type="button"
             disabled={(page + 1) * 100 >= total}
             onClick={() => setPage((value) => value + 1)}
-          >
-            下一页 <ChevronRight size={16} />
+          >{t("下一页")} <ChevronRight size={16} />
           </button>
         </div>
       </SettingsSection>

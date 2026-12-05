@@ -1,3 +1,4 @@
+import { useLocale } from "../../i18n/Locale";
 import { Maximize2, Minimize2 } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
@@ -104,6 +105,7 @@ function geometryFromSnapshot(snapshot: OverlaySnapshot): HudGeometry {
 }
 
 export function OverlayWindow() {
+  const { t } = useLocale();
   const inTauri = isTauriRuntime();
   const isBrowserFallback =
     !inTauri ||
@@ -627,7 +629,7 @@ export function OverlayWindow() {
       data-overlay-count={OVERLAY_METRICS.MAX_OVERLAY_WINDOWS}
     >
       <section
-        aria-label="单窗悬浮字幕"
+        aria-label={t("单窗悬浮字幕")}
         className={`overlay-window${locked ? " overlay-window--locked" : ""}${
           isCollapsed ? " overlay-window--collapsed" : ""
         }${immersive ? " overlay-window--immersive" : ""}`}
@@ -682,13 +684,13 @@ export function OverlayWindow() {
                       stream.engineState === "ready" ? " is-ready" : ""
                     }`}
                   />
-                  {needsSetup ? "请先在设置页填写 API Key" : "浏览器预览"}
+                  {needsSetup ? t("请先在设置页填写 API Key") : t("浏览器预览")}
                 </span>
               </header>
             ) : null}
 
             {isCollapsed ? (
-              <div className="overlay-minibar" aria-label="迷你字幕条">
+              <div className="overlay-minibar" aria-label={t("迷你字幕条")}>
                 <span className="overlay-capsule__status">
                   <i
                     className={`overlay-capsule__dot${
@@ -696,7 +698,7 @@ export function OverlayWindow() {
                     }`}
                   />
                   <span className="overlay-minibar__label">
-                    {stream.target || "HARRY Translate · 迷你条"}
+                    {stream.target || t("HARRY Translate · 迷你条")}
                   </span>
                 </span>
               </div>
@@ -729,11 +731,11 @@ export function OverlayWindow() {
         <div className="overlay-debug-bar">
           <button
             type="button"
-            aria-label={isCollapsed ? "展开字幕悬浮窗" : "折叠为迷你条"}
+            aria-label={isCollapsed ? t("展开字幕悬浮窗") : t("折叠为迷你条")}
             onClick={() => toggleMode(isCollapsed ? "expanded" : "collapsed")}
           >
             {isCollapsed ? <Maximize2 size={14} /> : <Minimize2 size={14} />}
-            {isCollapsed ? "展开" : "折叠"}
+            {isCollapsed ? t("展开") : t("折叠")}
           </button>
         </div>
       ) : null}

@@ -1,3 +1,4 @@
+import { useLocale, type Message } from "../i18n/Locale";
 import { Select } from "../components/settings/Controls";
 import {
   ArrowRight,
@@ -12,7 +13,7 @@ import {
   Settings2,
 } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { AppearanceButton, BrandMark, useWorkspaceAppearance } from "../components/WorkspaceChrome";
+import { AppearanceButton, BrandMark, InterfaceLanguageButton, useWorkspaceAppearance } from "../components/WorkspaceChrome";
 import { QuickTermBar } from "../components/glossary/QuickTermBar";
 import { SummaryWidget } from "../components/summary/SummaryWidget";
 import { LanguageStatusCapsule } from "../components/status/LanguageStatusCapsule";
@@ -67,7 +68,7 @@ const INITIAL_CHANNEL: ChannelState = {
 
 const TARGET_LANGUAGES: Array<{
   value: Exclude<LanguageCode, "auto">;
-  label: string;
+  label: Message;
 }> = [
   { value: "en", label: "英语" },
   { value: "zh", label: "中文" },
@@ -257,6 +258,7 @@ function SubtitleRows({
   settings: UserSettings;
   state: ChannelState;
 }) {
+  const { t } = useLocale();
   const showSource = settings.subtitle_display_mode !== "translation";
   const showTarget = settings.subtitle_display_mode !== "original";
   const sourceEmphasis = emphasisWeight("source", settings.subtitle_emphasis);
@@ -300,7 +302,7 @@ function SubtitleRows({
         textAlign: settings.subtitle_alignment,
       }}
     >
-      {rows.length === 0 ? <p className="monitor-caption-empty">等待字幕</p> : null}
+      {rows.length === 0 ? <p className="monitor-caption-empty">{t("等待字幕")}</p> : null}
       {rows.map((row) => (
         <div
           key={row.role}
@@ -329,6 +331,7 @@ function Frame({
   quickOptionId: string;
   theme: ReturnType<typeof useWorkspaceAppearance>;
 }) {
+  const { t } = useLocale();
   const [quickOpen, setQuickOpen] = useState(false);
   const { dark, appearance, toggleAppearance, workspaceHref } = theme;
 
@@ -345,14 +348,11 @@ function Frame({
           aria-expanded={quickOpen}
           onClick={() => setQuickOpen((value) => !value)}
         >
-          <BookmarkPlus size={16} />
-          快捷词条
-        </button>
+          <BookmarkPlus size={16} />{t("快捷词条")}</button>
+        <InterfaceLanguageButton />
         <AppearanceButton id="monitor-appearance" dark={dark} onToggle={toggleAppearance} />
         <a href={workspaceHref("/settings")} className="monitor-settings">
-          <Settings2 size={17} />
-          设置
-        </a>
+          <Settings2 size={17} />{t("设置")}</a>
       </header>
       <div className="monitor-quick-drawer">
         <QuickTermBar
@@ -368,6 +368,7 @@ function Frame({
 }
 
 export function MonitorScreens() {
+  const { t } = useLocale();
   const theme = useWorkspaceAppearance();
   const path = window.location.pathname;
   const captionFrame = useRef<HTMLElement>(null);
@@ -464,11 +465,11 @@ export function MonitorScreens() {
   }, []);
 
   const routeTitle = useMemo(() => {
-    if (path === "/en") return "中译英单窗大屏";
-    if (path === "/zh") return "英译中单窗大屏";
-    if (path === "/split") return "单窗双语监看";
-    return "实时同传控制台";
-  }, [path]);
+    if (path === "/en") return t("中译英单窗大屏");
+    if (path === "/zh") return t("英译中单窗大屏");
+    if (path === "/split") return t("单窗双语监看");
+    return t("实时同传控制台");
+  }, [path, t]);
 
   const canSwitchTarget = path !== "/en" && path !== "/zh";
   const quickOptionId =
@@ -499,7 +500,7 @@ export function MonitorScreens() {
           : current,
       );
     } catch (error) {
-      setSwitchError(error instanceof Error ? error.message : "切换失败");
+      setSwitchError(error instanceof Error ? error.message : t("切换失败"));
     } finally {
       setSwitching(false);
     }
@@ -521,24 +522,24 @@ export function MonitorScreens() {
   const engineFailed = ["auth_error", "quota_error", "closed"].includes(channelState.engineState);
   const reconnecting = channelState.engineState === "reconnecting" || channelState.healthStatus === "reconnecting(backoff)";
   const hasSubtitles = Boolean(channelState.source.trim() || channelState.target.trim());
-  let sessionLabel = "等待字幕";
+  let sessionLabel = t("等待字幕");
   let sessionTone = "idle";
   if (needsSetup) {
-    sessionLabel = "需要配置";
+    sessionLabel = t("需要配置");
     sessionTone = "attention";
   } else if (engineFailed) {
-    sessionLabel = "连接异常";
+    sessionLabel = t("连接异常");
     sessionTone = "error";
   } else if (switching || reconnecting) {
-    sessionLabel = switching ? "正在切换语言" : "正在重连";
+    sessionLabel = switching ? t("正在切换语言") : t("正在重连");
     sessionTone = "attention";
   } else if (channelState.phase === "open") {
-    sessionLabel = hasSubtitles ? "正在接收字幕" : "已连接 · 等待字幕";
+    sessionLabel = hasSubtitles ? t("正在接收字幕") : t("已连接 · 等待字幕");
     sessionTone = "ready";
   } else if (channelState.phase === "connecting") {
-    sessionLabel = "正在连接";
+    sessionLabel = t("正在连接");
   } else if (channelState.phase === "closed") {
-    sessionLabel = "连接已断开";
+    sessionLabel = t("连接已断开");
     sessionTone = "error";
   }
 
@@ -563,26 +564,26 @@ export function MonitorScreens() {
             {canSwitchTarget ? (
               <div className="monitor-language-switch">
                 <Languages size={15} />
-                <span>目标语言</span>
+                <span>{t("目标语言")}</span>
                 <Select
-                  ariaLabel="目标语言快速切换"
+                  ariaLabel={t("目标语言快速切换")}
                   value={effectiveTarget}
                   disabled={!settings || switching}
                   onChange={(next) => void changeTarget(next)}
                 >
                   {TARGET_LANGUAGES.map((language) => (
                     <option key={language.value} value={language.value}>
-                      {language.label}
+                      {t(language.label)}
                     </option>
                   ))}
                 </Select>
               </div>
             ) : null}
-              <div className="monitor-display-control" title="字幕区背景">
+              <div className="monitor-display-control" title={t("字幕区背景")}>
                 <Palette size={16} aria-hidden="true" />
                 <Select
                   id="monitor-background"
-                  ariaLabel="字幕区背景"
+                  ariaLabel={t("字幕区背景")}
                   value={backdrop}
                   onChange={(next) => {
                     const choice = MONITOR_BACKDROPS.find(({ id }) => id === next);
@@ -590,7 +591,7 @@ export function MonitorScreens() {
                   }}
                 >
                   {MONITOR_BACKDROPS.map(({ id, label }) => (
-                    <option value={id} key={id}>{label}</option>
+                    <option value={id} key={id}>{t(label)}</option>
                   ))}
                 </Select>
               </div>
@@ -602,35 +603,29 @@ export function MonitorScreens() {
                 onClick={() => void toggleFullscreen()}
               >
                 {presentationExpanded ? <Minimize size={16} aria-hidden="true" /> : <Maximize size={16} aria-hidden="true" />}
-                {presentationExpanded ? "退出全屏" : "全屏"}
+                {presentationExpanded ? t("退出全屏") : t("全屏")}
               </button>
             </div>
           </header>
           {settings ? (
             <SubtitleRows settings={settings} state={channelState} />
           ) : (
-            <div className="monitor-focus__loading">正在读取单窗字幕配置…</div>
+            <div className="monitor-focus__loading">{t("正在读取单窗字幕配置…")}</div>
           )}
           {switchError ? <p className="monitor-switch-feedback" role="alert">{switchError}</p> : null}
         </section>
 
         <footer className="monitor-focus__footer">
-          <nav className="monitor-route-links" aria-label="视图与设置">
+          <nav className="monitor-route-links" aria-label={t("视图与设置")}>
             <a href={theme.workspaceHref("/en")}>
-              <Captions size={15} />
-              中译英
-            </a>
+              <Captions size={15} />{t("中译英")}</a>
             <a href={theme.workspaceHref("/zh")}>
-              <Radio size={15} />
-              英译中
-            </a>
-            <a href={theme.workspaceHref("/settings")}>
-              字幕与热词设置
-              <ArrowRight size={14} />
+              <Radio size={15} />{t("英译中")}</a>
+            <a href={theme.workspaceHref("/settings")}>{t("字幕与热词设置")}<ArrowRight size={14} />
             </a>
           </nav>
           <details className="monitor-connection-details">
-            <summary>连接详情 <ChevronDown size={14} aria-hidden="true" /></summary>
+            <summary>{t("连接详情")} <ChevronDown size={14} aria-hidden="true" /></summary>
             <div className="monitor-connection-details__body">
               <LanguageStatusCapsule
                 engineState={channelState.engineState}
@@ -641,9 +636,9 @@ export function MonitorScreens() {
                 needsSetup={needsSetup}
                 switching={switching}
               />
-              <span>{channelState.phase === "open" ? "本地字幕通道已连接" : "本地字幕通道未连接"}</span>
-              {health?.port ? <span>本地端口 {health.port}</span> : null}
-              {channelState.reason === "waiting_for_client" ? <span>等待字幕客户端</span> : null}
+              <span>{channelState.phase === "open" ? t("本地字幕通道已连接") : t("本地字幕通道未连接")}</span>
+              {health?.port ? <span>{t("本地端口")} {health.port}</span> : null}
+              {channelState.reason === "waiting_for_client" ? <span>{t("等待字幕客户端")}</span> : null}
             </div>
           </details>
         </footer>

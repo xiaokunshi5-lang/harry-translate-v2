@@ -1,4 +1,5 @@
-import { MoonStar, Sun } from "lucide-react";
+import { useLocale } from "../i18n/Locale";
+import { Languages, MoonStar, Sun } from "lucide-react";
 import { useEffect, useState } from "react";
 
 const DARK_SCHEME = "(prefers-color-scheme: dark)";
@@ -46,6 +47,7 @@ export function AppearanceButton({ id, dark, onToggle }: {
   dark: boolean;
   onToggle: () => void;
 }) {
+  const { t } = useLocale();
   const Icon = dark ? Sun : MoonStar;
   return (
     <button
@@ -53,12 +55,12 @@ export function AppearanceButton({ id, dark, onToggle }: {
       id={id}
       className="settings-appearance"
       aria-pressed={dark}
-      aria-label="夜间模式"
-      title={dark ? "切换到浅色外观" : "切换到夜间外观"}
+      aria-label={t("夜间模式")}
+      title={dark ? t("切换到浅色外观") : t("切换到夜间外观")}
       onClick={onToggle}
     >
       <Icon size={18} aria-hidden="true" />
-      <span aria-hidden="true">{dark ? "浅色外观" : "夜间模式"}</span>
+      <span aria-hidden="true">{dark ? t("浅色外观") : t("夜间模式")}</span>
     </button>
   );
 }
@@ -71,5 +73,23 @@ export function BrandMark() {
         <path d="m22 9 5 5-5 5" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" />
       </svg>
     </span>
+  );
+}
+
+export function InterfaceLanguageButton() {
+  const { locale, setLocale, t } = useLocale();
+  const next = locale === "en" ? "zh-CN" : "en";
+  const label = t(next === "en" ? "切换到英文界面" : "切换到简体中文界面");
+  return (
+    <button
+      type="button"
+      className="settings-appearance interface-language"
+      aria-label={label}
+      title={label}
+      onClick={() => setLocale(next)}
+    >
+      <Languages size={18} aria-hidden="true" />
+      <span lang={next}>{next === "en" ? "English" : "简体中文"}</span>
+    </button>
   );
 }

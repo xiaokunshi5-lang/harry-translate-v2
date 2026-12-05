@@ -1,3 +1,4 @@
+import { useLocale } from "../../../i18n/Locale";
 import { ArrowDown } from "lucide-react";
 import {
   memo,
@@ -617,6 +618,7 @@ export function Timeline({
   browserFallback,
   immersiveTextShadow,
 }: TimelineProps) {
+  const { t } = useLocale();
   const entries = timelineEntries(pipeline, "all");
   const updateKey = `${timelineContentKey(pipeline)}:${timelineRevision(pipeline)}`;
   const [followLive, setFollowLive] = useState(true);
@@ -756,13 +758,9 @@ export function Timeline({
             className="timeline-return-live timeline-return-live--button"
             onClick={returnToLiveNow}
           >
-            <ArrowDown size={13} />
-            回到实时
-          </button>
+            <ArrowDown size={13} />{t("回到实时")}</button>
         ) : (
-          <span className="timeline-return-live" aria-live="polite">
-            已暂停跟随 · 下滑回到实时
-          </span>
+          <span className="timeline-return-live" aria-live="polite">{t("已暂停跟随 · 下滑回到实时")}</span>
         )
       ) : null}
     </div>

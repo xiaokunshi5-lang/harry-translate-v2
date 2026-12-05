@@ -1,3 +1,4 @@
+import { useLocale } from "../../i18n/Locale";
 import * as RadixSelect from "@radix-ui/react-select";
 import { Check, ChevronDown, ChevronUp } from "lucide-react";
 import { Children, isValidElement, useState, type ReactNode } from "react";
@@ -220,6 +221,7 @@ export function ColorSwatches({
   value: string;
   onChange: (value: string) => void;
 }) {
+  const { t } = useLocale();
   const colors = ["#FFFFFF", "#4FD1C5", "#FFD54F", "#9AE66E", "#F49AB5"];
   return (
     <span className="settings-swatches">
@@ -234,7 +236,7 @@ export function ColorSwatches({
           onClick={() => onChange(color)}
         />
       ))}
-      <label className="settings-swatch-custom" title="自定义颜色">
+      <label className="settings-swatch-custom" title={t("自定义颜色")}>
         <input
           type="color"
           value={value.startsWith("#") ? value : "#ffffff"}
