@@ -887,8 +887,6 @@ body:has(:is(.settings-shell, .settings-loading)) { min-width: 0; }
   font-size: 13px;
 }
 button.monitor-display-control:not(:disabled) { cursor: pointer; }
-button.monitor-display-control:hover:not(:disabled),
-.monitor-display-control:focus-within { background: #36373d; }
 .monitor-display-control select {
   border: 0;
   color: inherit;
@@ -1053,12 +1051,7 @@ button.monitor-display-control:hover:not(:disabled),
   .settings-nav button[role="tab"] > strong { font-size: 12px; }
 }
 @media (max-width: 620px) {
-  .settings-topbar {
-    grid-template-areas: "title display" "realtime realtime";
-    grid-template-columns: minmax(0, 1fr) auto;
-    gap: 8px 10px;
-    padding: 10px 12px;
-  }
+  .settings-topbar { padding: 10px 12px; }
 }
 @media (max-width: 520px) {
   .settings-nav { grid-template-columns: repeat(3, minmax(0, 1fr)); }
@@ -1377,6 +1370,14 @@ body:has(:is(.settings-shell, .monitor-shell)[data-appearance="dark"]) .workspac
   background: var(--stage-hover);
 }
 .monitor-caption-frame__tools svg { color: var(--stage-muted); }
+.monitor-caption-frame__tools #monitor-fullscreen {
+  border-color: var(--stage-divider);
+  background: var(--stage-chrome);
+}
+.monitor-caption-frame__tools #monitor-fullscreen:is(:hover, :focus-visible, :active) {
+  background: var(--stage-hover);
+}
+.monitor-caption-frame__tools #monitor-fullscreen svg { color: currentColor; }
 .monitor-caption-frame__tools .monitor-language-switch { display: inline-flex; gap: 4px; padding: 0 0 0 7px; }
 .monitor-caption-frame__tools .monitor-language-switch > span { font-size: 13px; color: var(--stage-muted); }
 .monitor-caption-frame .monitor-focus__subtitle { min-height: clamp(245px, 49vh, 590px); }
@@ -2051,17 +2052,37 @@ body:has(.workspace-theme[data-theme]) .workspace-select-menu {
 .settings-realtime-switch__heading .settings-topbar__status { display: flex; max-inline-size: 100%; padding: 0; margin: 0; }
 .settings-realtime-switch__heading .settings-engine-pill { min-inline-size: 0; padding: 0; }
 .settings-realtime-switch__heading .language-status-capsule { min-inline-size: 0; white-space: normal; overflow-wrap: anywhere; }
-@container settings-content (max-width: 60rem) {
+/* Keep the controls on one row until the content column runs out of room.
+   English needs more room for the heading, status, and monitor link. */
+@container settings-content (max-width: 43rem) {
   .settings-topbar {
-    grid-template-areas: "title display" "realtime realtime";
+    grid-template-areas: "title title" "realtime display";
     grid-template-columns: minmax(0, 1fr) auto;
-    gap: 4px 12px;
+    gap: 6px 12px;
   }
+}
+@container settings-content (max-width: 49rem) {
+  .settings-topbar:lang(en) {
+    grid-template-areas: "title title" "realtime display";
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 6px 12px;
+  }
+}
+@container settings-content (max-width: 43rem) {
   .settings-realtime-actions { justify-content: flex-start; }
   .settings-realtime-actions .settings-realtime-switch { padding-inline: 0; border-inline-start: 0; }
 }
+@container settings-content (max-width: 49rem) {
+  .settings-topbar:lang(en) .settings-realtime-actions { justify-content: flex-start; }
+  .settings-topbar:lang(en) .settings-realtime-switch { padding-inline: 0; border-inline-start: 0; }
+}
+@container settings-content (max-width: 33rem) {
+  .settings-topbar:is(:lang(en), :lang(zh)) {
+    grid-template-areas: "title display" "realtime realtime";
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+}
 @container settings-content (max-width: 25rem) {
-  .settings-topbar { grid-template-columns: minmax(0, 1fr) minmax(0, max-content); }
   .settings-auxiliary-action .settings-back { max-inline-size: 8.5rem; white-space: normal; }
 }
 

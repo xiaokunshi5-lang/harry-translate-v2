@@ -260,13 +260,29 @@ export async function verifyInterfaceLayout(browser, baseUrl, outputDir) {
     await settings.setViewportSize({ width: 1097, height: 977 });
     await settings.goto(`${baseUrl}/settings?appearance=dark&sidebarWidth=246`);
     await settings.getByRole("tab", { name: "Audio & languages" }).click();
-    const statusGeometry = await settings.locator(".settings-topbar").evaluate((header) => {
-      const title = header.querySelector("h1").getBoundingClientRect();
+    const topbarLayout = () => settings.locator(".settings-topbar").evaluate((header) => {
+      const title = header.querySelector(".settings-topbar__title");
       const status = header.querySelector(".settings-engine-pill");
-      return { grouped: !!status.closest(".settings-realtime-switch__heading"), titleBottom: title.bottom, statusTop: status.getBoundingClientRect().top, contentWidth: header.offsetWidth };
+      const grid = getComputedStyle(header);
+      return {
+        areas: grid.gridTemplateAreas,
+        grouped: !!status.closest(".settings-realtime-switch__heading"),
+        fits: header.scrollWidth <= header.clientWidth && title.scrollWidth <= title.clientWidth,
+      };
     });
-    assert.ok(statusGeometry.grouped && statusGeometry.statusTop > statusGeometry.titleBottom,
-      `engine status should sit with its switch: ${JSON.stringify(statusGeometry)}`);
+    assert.deepEqual(await topbarLayout(), { areas: '"title realtime display"', grouped: true, fits: true });
+    await settings.setViewportSize({ width: 640, height: 640 });
+    assert.deepEqual(await topbarLayout(), { areas: '"title title" "realtime display"', grouped: true, fits: true });
+    await settings.setViewportSize({ width: 390, height: 580 });
+    assert.deepEqual(await topbarLayout(), { areas: '"title display" "realtime realtime"', grouped: true, fits: true });
+    await openPreferences(settings);
+    await choosePreference(settings, "简体中文");
+    await closePreferences(settings);
+    await settings.setViewportSize({ width: 874, height: 1009 });
+    assert.deepEqual(await topbarLayout(), { areas: '"title realtime display"', grouped: true, fits: true });
+    await openPreferences(settings, "界面偏好");
+    await choosePreference(settings, "English");
+    await closePreferences(settings);
 
     await monitor.route("**/api/health", async (route) => {
       const health = await route.fetch();
@@ -292,7 +308,18 @@ export async function verifyInterfaceLayout(browser, baseUrl, outputDir) {
     const original = captionFrame.locator(".monitor-subtitle-row--source");
     await translation.waitFor();
     const baseSize = await translation.evaluate((row) => parseFloat(getComputedStyle(row).fontSize));
-    await captionFrame.getByRole("button", { name: "Full screen", exact: true }).click();
+    const fullscreenButton = captionFrame.getByRole("button", { name: "Full screen", exact: true });
+    const fullscreenContrast = async (button) => {
+      const colors = await button.evaluate((el) => {
+        const style = getComputedStyle(el);
+        return [style.color, getComputedStyle(el.querySelector("svg")).color, style.backgroundColor];
+      });
+      assert.ok(contrast(colors[0], colors[2]) >= 4.5 && contrast(colors[1], colors[2]) >= 4.5,
+        `Full-screen control contrast: ${JSON.stringify(colors)}`);
+    };
+    await fullscreenButton.hover();
+    await fullscreenContrast(fullscreenButton);
+    await fullscreenButton.click();
     await captionTrigger.click();
     const captionDialog = captionFrame.getByRole("dialog", { name: "Caption settings" });
     await captionDialog.getByText("Translation", { exact: true }).click();
@@ -305,7 +332,10 @@ export async function verifyInterfaceLayout(browser, baseUrl, outputDir) {
     }, baseSize * 1.25);
     assert.equal(await translation.evaluate((row) => row.scrollWidth <= row.clientWidth), true,
       "long captions should wrap at the larger size in full screen");
-    await captionFrame.getByRole("button", { name: "Exit full screen", exact: true }).click();
+    const exitFullscreen = captionFrame.getByRole("button", { name: "Exit full screen", exact: true });
+    await exitFullscreen.hover();
+    await fullscreenContrast(exitFullscreen);
+    await exitFullscreen.click();
   } finally {
     await context.close();
   }
