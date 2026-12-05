@@ -289,7 +289,7 @@ export async function verifyInterfaceLayout(browser, baseUrl, outputDir) {
       await route.fulfill({ response: health, json: { ...await health.json(), needs_setup: false } });
     });
     await monitor.routeWebSocket("**/ws/main", (socket) => {
-      socket.send(JSON.stringify({ type: "subtitle", source_text: "Conference begins now", target_text: "会议现在开始".repeat(18) + " 1234567890".repeat(12) }));
+      socket.send(JSON.stringify({ type: "subtitle", source_text: "Conference begins now", target_text: "会议现在开始".repeat(18) + " extended caption sizing case".repeat(12) }));
     });
     await monitor.setViewportSize({ width: 390, height: 580 });
     await monitor.goto(`${baseUrl}/?appearance=light&theme=lime`);
