@@ -1,6 +1,6 @@
 import { useLocale, type Message } from "../../i18n/Locale";
 import type { ReactNode } from "react";
-import { AlertTriangle, Mic2, Radio } from "lucide-react";
+import { AlertTriangle, ArrowRight, Mic2, Radio } from "lucide-react";
 import { useEffect, useState } from "react";
 import { getAudioDevices, selectAudioInput } from "../../shared/apiClient";
 import type {
@@ -275,9 +275,9 @@ export function AudioLanguagePanel({
             ))}
           </Select>
         </SettingsField>
-        <div className="settings-language-route" aria-label={t("当前语言方向")}>
+        <div className="settings-language-route" role="group" aria-label={t("当前语言方向")}>
           <span>{t(LANGUAGE_NAMES[draft.source_lang])}</span>
-          <i />
+          <ArrowRight size={16} role="img" aria-label={t("翻译为")} />
           <strong>{t(LANGUAGE_NAMES[draft.target_lang])}</strong>
         </div>
         <details className="settings-diagnostic-details">
