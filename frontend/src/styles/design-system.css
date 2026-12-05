@@ -7,6 +7,9 @@
   --blue-surface: #e2efe7;
   --blue-ink: #1b694a;
   --accent: #20744f;
+  --action-hover: #175d3e;
+  --action-ink: #fff;
+  --switch-thumb: #fff;
   --ink: #172920;
   --muted: #45594c;
   --line: rgba(20, 22, 26, 0.13);
@@ -430,7 +433,10 @@
   --blue-surface: #2c4838;
   --blue-ink: #92ddb0;
   --teal-soft: #2e4237;
-  --accent: #2f7d57;
+  --accent: #8dd9af;
+  --action-hover: #ace8c7;
+  --action-ink: #102c1e;
+  --switch-thumb: #102c1e;
   --toggle-rest: #607669;
   --amber: #ffda98;
   --danger: #ffc2c7;
@@ -760,7 +766,7 @@ body:has(:is(.settings-shell, .settings-loading)) { min-width: 0; }
 .settings-realtime-feedback { padding-inline: var(--workspace-gutter); }
 .settings-realtime-feedback .settings-action-feedback { border-radius: 4px; }
 .settings-scroll { padding-inline: var(--workspace-gutter); }
-.settings-scroll > * { max-width: var(--workspace-width); }
+.settings-scroll > * { max-width: none; }
 .settings-shell :is(.settings-section, .settings-export, .preview-stage) {
   border-radius: var(--panel-radius);
   box-shadow: none;
@@ -959,17 +965,7 @@ button.monitor-display-control:hover:not(:disabled),
 .settings-scroll { container: settings-scroll / inline-size; }
 .settings-workspace .settings-panel { container: settings-panel / inline-size; }
 
-@container settings-scroll (min-width: 1000px) {
-  .settings-workspace {
-    grid-template-columns: minmax(0, 1fr) minmax(340px, 0.62fr);
-    gap: 22px;
-  }
-  .settings-preview-rail {
-    grid-column: 2;
-    grid-row: 1;
-  }
-  .settings-workspace .settings-main-column { grid-column: 1; grid-row: 1; }
-}
+
 
 /* Navigation uses quiet surfaces. Green identifies actions
    and focus. Status indicators carry their own semantic color. */
@@ -1072,44 +1068,43 @@ button.monitor-display-control:hover:not(:disabled),
   #monitor-fullscreen { margin-inline-start: auto; }
 }
 
-/* The grip sits over the existing divider and appears on hover or focus. */
-.settings-sidebar-resize { display: none; }
+/* The divider is centered over the grid track edge. */
+.settings-split-handle { display: none; }
+.settings-split-handle::after {
+  position: absolute;
+  inset-block-start: 50%;
+  inset-inline-start: 50%;
+  inline-size: 3px;
+  block-size: 30px;
+  border-radius: 3px;
+  background: var(--muted);
+  opacity: 0.48;
+  transform: translate(-50%, -50%);
+  content: "";
+}
+.settings-split-handle:is(:hover, :focus-visible, :active)::after { opacity: 1; }
+.settings-shell .settings-split-handle:focus-visible { outline: 0; }
+.settings-shell .settings-split-handle:focus-visible::after { background: var(--focus-ring); }
+.settings-split-handle {
+  position: absolute;
+  z-index: 5;
+  inset-block: 0;
+  inline-size: 14px;
+  cursor: col-resize;
+  touch-action: none;
+  user-select: none;
+}
 @media (min-width: 1041px) {
   .settings-shell {
-    position: relative;
-    grid-template-columns: var(--settings-sidebar-width, 184px) minmax(0, 1fr);
+    --settings-sidebar-track: max(152px, var(--settings-sidebar-ratio, 17%));
+    grid-template-columns: var(--settings-sidebar-track) minmax(0, 1fr);
   }
   .settings-sidebar { overflow-y: auto; }
   .settings-sidebar-resize {
-    position: absolute;
-    z-index: 5;
-    inset-block: 0;
-    inset-inline-start: calc(var(--settings-sidebar-width, 184px) - 6px);
+    inset-inline-start: calc(var(--settings-sidebar-track) - 7px);
     display: block;
-    inline-size: 12px;
-    cursor: col-resize;
-    touch-action: none;
-    user-select: none;
   }
-  .settings-sidebar-resize::after {
-    position: absolute;
-    top: 50%;
-    left: 50%;
-    width: 3px;
-    height: 28px;
-    border-radius: 3px;
-    background: var(--muted);
-    opacity: 0;
-    transform: translate(-50%, -50%);
-    content: "";
-  }
-  .settings-sidebar-resize:is(:hover, :focus-visible, :active)::after { opacity: 0.65; }
-  .settings-shell .settings-sidebar-resize:focus-visible { outline: none; }
 }
-@media (forced-colors: active) {
-  .settings-sidebar-resize:focus-visible::after { background: Highlight; }
-}
-
 /* Review refinements: shared control contrast and sizing based on available room. */
 :is(.settings-shell, .settings-loading, .monitor-shell) {
   font-family: var(--workspace-font);
@@ -1127,9 +1122,7 @@ button.monitor-display-control:hover:not(:disabled),
 .settings-panel .settings-test-result strong { font-size: 14px; }
 .settings-panel .settings-section__body { min-width: 0; }
 .settings-main-column { min-width: 0; }
-@container settings-scroll (width < 1000px) {
-  .settings-workspace[data-tab="subtitles"] .settings-preview-rail { order: -1; }
-}
+
 .settings-sync {
   display: flex;
   align-items: center;
@@ -1163,18 +1156,18 @@ button.monitor-display-control:hover:not(:disabled),
 :is(.settings-shell, .monitor-shell) :is(.settings-button--primary, .settings-button--primary:hover:not(:disabled)) {
   border: 1px solid var(--control-line);
   border-radius: var(--workspace-radius);
-  color: var(--ink);
-  background: var(--blue-surface);
+  color: var(--action-ink);
+  background: var(--accent);
   box-shadow: none;
   font-size: 14px;
 }
 :is(.settings-shell, .monitor-shell) .settings-button--primary:hover:not(:disabled) {
-  border-color: var(--muted);
-  background: var(--control-hover);
+  border-color: transparent;
+  background: var(--action-hover);
 }
 :is(.settings-shell, .monitor-shell) .settings-toggle.is-on {
-  border-color: var(--muted);
-  background: var(--toggle-rest);
+  border-color: var(--accent);
+  background: var(--accent);
 }
 .settings-slider input { accent-color: var(--toggle-rest); }
 .settings-shell .settings-action-row {
@@ -1454,11 +1447,7 @@ body:has(:is(.settings-shell, .monitor-shell)[data-appearance="dark"]) .workspac
   padding: 0;
   background: none;
 }
-.settings-preview-disclosure > summary,
 .settings-diagnostic-details > summary { cursor: pointer; color: var(--muted); font-size: 13px; }
-.settings-preview-disclosure > summary { padding-block: 9px; }
-.settings-preview-disclosure[open] > summary { margin-block-end: 5px; }
-.settings-preview-disclosure:not([open]) > .preview-stage { display: none; }
 .settings-diagnostic-details { margin-block-start: 10px; line-height: 1.55; color: var(--muted); font-size: 13px; overflow-wrap: anywhere; }
 .settings-diagnostic-details > summary { padding-block: 5px; }
 .settings-diagnostic-overview {
@@ -1525,15 +1514,7 @@ body:has(:is(.settings-shell, .monitor-shell)[data-appearance="dark"]) .workspac
   :is(.settings-shell, .monitor-shell) { --focus-ring: Highlight; }
 }
 
-/* Keep the preview in normal flow when the window is too short to pin it. */
-@media (min-height: 760px) {
-  @container settings-scroll (min-width: 1000px) {
-    .settings-preview-rail {
-      position: sticky;
-      inset-block-start: 0;
-    }
-  }
-}
+
 
 .settings-sidebar__preferences {
   display: flex;
@@ -1569,3 +1550,104 @@ body:has(:is(.settings-shell, .monitor-shell)[data-appearance="dark"]) .workspac
   .monitor-topbar .interface-language > span { display: inline; }
   .monitor-caption-frame__tools .monitor-language-switch { padding-inline-start: 0; }
 }
+.settings-workspace {
+  --settings-preview-track: clamp(300px, var(--settings-preview-ratio, 36%), calc(100% - 514px));
+  position: relative;
+  gap: 14px;
+}
+.settings-preview-actions {
+  grid-row: 1;
+  display: flex;
+  justify-content: flex-end;
+}
+.settings-preview-actions button { gap: 7px; }
+.settings-preview-rail { grid-row: 2; }
+.settings-preview-rail[hidden] { display: none; }
+.settings-workspace[data-preview-open="true"] .settings-main-column { grid-row: 3; }
+@container settings-scroll (min-width: 960px) {
+  .settings-workspace[data-preview-open="true"] {
+    grid-template-columns: minmax(0, 1fr) var(--settings-preview-track);
+    column-gap: 28px;
+  }
+  .settings-preview-actions { grid-column: 1 / -1; }
+  .settings-workspace[data-preview-open="true"] .settings-main-column { grid-column: 1; grid-row: 2; }
+  .settings-preview-rail { grid-column: 2; }
+  .settings-preview-resize {
+    inset-inline-end: calc(var(--settings-preview-track) + 7px);
+    inset-block-start: 50px;
+    display: block;
+  }
+}
+@media (min-height: 760px) {
+  @container settings-scroll (min-width: 960px) {
+    .settings-preview-rail { position: sticky; inset-block-start: 0; }
+  }
+}
+
+.settings-workspace .settings-field__copy { min-width: 0; overflow-wrap: anywhere; }
+.settings-workspace .settings-field__control > :is(.settings-select, .settings-input, .settings-secret-row, .settings-slider) {
+  inline-size: 100%;
+  max-inline-size: 28rem;
+  min-inline-size: 0;
+}
+.settings-workspace .settings-field__control > :is(.settings-segmented, .settings-swatches) {
+  max-inline-size: 100%;
+  flex-wrap: wrap;
+}
+.settings-workspace .settings-segmented button { white-space: normal; }
+@container settings-panel (min-width: 31rem) {
+  .settings-workspace .settings-field {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1.25fr);
+    column-gap: clamp(16px, 3cqi, 44px);
+  }
+}/* Give navigation its own dark surface while preserving the workspace theme. */
+.settings-shell .settings-sidebar {
+  --ink: #edf6ef;
+  --muted: #b0c8ba;
+  --sidebar-muted: var(--muted);
+  --sidebar-top: #172e26;
+  --sidebar-bottom: #10231c;
+  --line: #40594c;
+  --glass-border: var(--line);
+  --blue-surface: #2b4b3c;
+  --control-hover: #233b30;
+  --surface: #192f26;
+  --focus-ring: #b4e4c5;
+  --danger: #ffd1cb;
+  --alert-surface: #382420;
+  color: var(--ink);
+  background: linear-gradient(155deg, var(--sidebar-top), var(--sidebar-bottom) 80%);
+}
+.settings-shell .settings-sidebar .settings-brand__mark {
+  color: #16382a;
+  background: #b6e4cd;
+}
+.settings-shell .settings-sidebar .settings-nav button[role="tab"]:hover:not([data-state="active"]) {
+  background: var(--control-hover);
+}
+.settings-shell .settings-sidebar .settings-appearance:is(:hover, :focus-visible) {
+  border-color: var(--muted);
+}
+.settings-shell .settings-sidebar .settings-native-exit__button {
+  background: var(--alert-surface);
+}
+@media (forced-colors: active) {
+  .settings-shell .settings-sidebar { --focus-ring: Highlight; }
+}
+.settings-shell[data-appearance="dark"] .settings-sidebar {
+  --sidebar-top: #13271e;
+  --sidebar-bottom: #0b1a13;
+  --surface: #162b20;
+  --blue-surface: #2b4938;
+}
+:is(.settings-shell, .monitor-shell) .settings-button--primary:disabled {
+  border-color: var(--line);
+  color: var(--muted);
+  background: var(--control-bg);
+}
+:is(.settings-shell, .monitor-shell) .settings-toggle.is-on .settings-toggle__thumb {
+  background: var(--switch-thumb);
+}
+:is(.settings-shell, .monitor-shell) .settings-slider input { accent-color: var(--accent); }
+.settings-shell .settings-action-feedback--error { background: var(--alert-surface); }
+.monitor-topbar .monitor-quick-toggle.is-active { background: var(--blue-surface); }

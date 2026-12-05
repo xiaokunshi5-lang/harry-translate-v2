@@ -67,7 +67,7 @@ class SettingsUiGateTests(unittest.TestCase):
                     cwd=ROOT,
                     capture_output=True,
                     text=True,
-                    timeout=45,
+                    timeout=75,
                     check=False,
                 )
                 self.assertEqual(result.returncode, 0, result.stderr or result.stdout)

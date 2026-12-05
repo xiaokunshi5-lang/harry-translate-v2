@@ -15,7 +15,6 @@ import {
 } from "lucide-react";
 import * as Tabs from "@radix-ui/react-tabs";
 import { useCallback, useEffect, useRef, useState } from "react";
-import type { CSSProperties, KeyboardEvent, PointerEvent } from "react";
 import { AppearanceButton, BrandMark, InterfaceLanguageButton, useWorkspaceAppearance } from "../components/WorkspaceChrome";
 import { AudioLanguagePanel } from "../components/settings/AudioLanguagePanel";
 import { Toggle } from "../components/settings/Controls";
@@ -23,6 +22,7 @@ import { GeneralDiagnosticsPanel } from "../components/settings/GeneralDiagnosti
 import { GlossaryInsightsPanel } from "../components/settings/GlossaryInsightsPanel";
 import { PreviewStage } from "../components/settings/PreviewStage";
 import { ProvidersPanel } from "../components/settings/ProvidersPanel";
+import { SettingsSplitHandle, useSettingsSplit } from "../components/settings/SettingsSplit";
 import { SubtitlePanel } from "../components/settings/SubtitlePanel";
 import { LanguageStatusCapsule } from "../components/status/LanguageStatusCapsule";
 import {
@@ -130,79 +130,14 @@ export function openBrowserFallback(
   }
 }
 
-const SIDEBAR_DEFAULT_WIDTH = 184;
-const SIDEBAR_MIN_WIDTH = 152;
-const SIDEBAR_MAX_WIDTH = 264;
-const SIDEBAR_WIDTH_PARAMETER = "sidebarWidth";
-
-function clampSidebarWidth(width: number) {
-  return Math.min(SIDEBAR_MAX_WIDTH, Math.max(SIDEBAR_MIN_WIDTH, Math.round(width)));
-}
-
-function readSidebarWidth() {
-  const saved = Number(new URLSearchParams(window.location.search).get(SIDEBAR_WIDTH_PARAMETER));
-  return Number.isFinite(saved) && saved >= SIDEBAR_MIN_WIDTH && saved <= SIDEBAR_MAX_WIDTH
-    ? Math.round(saved)
-    : SIDEBAR_DEFAULT_WIDTH;
-}
-
 export function SettingsView() {
   const { t } = useLocale();
   const { dark, appearance, toggleAppearance, workspaceHref } = useWorkspaceAppearance();
-  const [sidebarWidth, setSidebarWidth] = useState(readSidebarWidth);
-  const sidebarDrag = useRef<{ pointerId: number; startX: number; startWidth: number } | null>(null);
-
-  function resizeSidebar(width: number, remember = false) {
-    const nextWidth = clampSidebarWidth(width);
-    setSidebarWidth(nextWidth);
-    if (remember) {
-      const url = new URL(window.location.href);
-      if (nextWidth === SIDEBAR_DEFAULT_WIDTH) {
-        url.searchParams.delete(SIDEBAR_WIDTH_PARAMETER);
-      } else {
-        url.searchParams.set(SIDEBAR_WIDTH_PARAMETER, String(nextWidth));
-      }
-      window.history.replaceState(window.history.state, "", url);
-    }
-  }
-
-  function startSidebarDrag(event: PointerEvent<HTMLDivElement>) {
-    if (event.button !== 0 || sidebarDrag.current) return;
-    event.preventDefault();
-    event.currentTarget.focus({ preventScroll: true });
-    event.currentTarget.setPointerCapture(event.pointerId);
-    sidebarDrag.current = { pointerId: event.pointerId, startX: event.clientX, startWidth: sidebarWidth };
-  }
-
-  function moveSidebar(event: PointerEvent<HTMLDivElement>, finish = false) {
-    const drag = sidebarDrag.current;
-    if (!drag || drag.pointerId !== event.pointerId) return;
-    resizeSidebar(drag.startWidth + event.clientX - drag.startX, finish);
-    if (finish) sidebarDrag.current = null;
-  }
-
-  function cancelSidebarDrag(event: PointerEvent<HTMLDivElement>) {
-    const drag = sidebarDrag.current;
-    if (!drag || drag.pointerId !== event.pointerId) return;
-    resizeSidebar(drag.startWidth);
-    sidebarDrag.current = null;
-  }
-
-  function resizeSidebarWithKeyboard(event: KeyboardEvent<HTMLDivElement>) {
-    const step = event.shiftKey ? 24 : 8;
-    const widths: Record<string, number> = {
-      ArrowLeft: sidebarWidth - step,
-      ArrowRight: sidebarWidth + step,
-      Home: SIDEBAR_MIN_WIDTH,
-      End: SIDEBAR_MAX_WIDTH,
-      Enter: SIDEBAR_DEFAULT_WIDTH,
-    };
-    if (!Object.hasOwn(widths, event.key)) return;
-    event.preventDefault();
-    resizeSidebar(widths[event.key], true);
-  }
-
+  const sidebar = useSettingsSplit("sidebar");
+  const preview = useSettingsSplit("preview");
+  const [previewChoices, setPreviewChoices] = useState<Partial<Record<TabId, boolean>>>({});
   const [activeTab, setActiveTab] = useState<TabId>("providers");
+  const previewOpen = previewChoices[activeTab] ?? activeTab === "subtitles";
   const [overlayStatus, setOverlayStatus] = useState<OverlayStatus>(
     INITIAL_OVERLAY_STATUS,
   );
@@ -566,7 +501,7 @@ export function SettingsView() {
     <main
       className="settings-shell"
       data-appearance={appearance}
-      style={{ "--settings-sidebar-width": `${sidebarWidth}px` } as CSSProperties}
+      style={sidebar.style}
     >
       <aside className="settings-sidebar" id="settings-sidebar">
         <div className="settings-brand" aria-label="HARRY Translate">
@@ -621,26 +556,7 @@ export function SettingsView() {
           </div>
         ) : null}
       </aside>
-      <div
-        id="settings-sidebar-resize"
-        className="settings-sidebar-resize"
-        role="separator"
-        aria-label={t("调整设置侧栏宽度")}
-        aria-orientation="vertical"
-        aria-controls="settings-sidebar"
-        aria-valuemin={SIDEBAR_MIN_WIDTH}
-        aria-valuemax={SIDEBAR_MAX_WIDTH}
-        aria-valuenow={sidebarWidth}
-        aria-valuetext={t("{0} 像素", sidebarWidth)}
-        title={t("拖动调整侧栏宽度，双击恢复默认")}
-        tabIndex={0}
-        onPointerDown={startSidebarDrag}
-        onPointerMove={moveSidebar}
-        onPointerUp={(event) => moveSidebar(event, true)}
-        onLostPointerCapture={cancelSidebarDrag}
-        onDoubleClick={() => resizeSidebar(SIDEBAR_DEFAULT_WIDTH, true)}
-        onKeyDown={resizeSidebarWithKeyboard}
-      />
+      <SettingsSplitHandle split="sidebar" handle={sidebar.handle} />
 
       <section className="settings-content">
         <header className="settings-topbar">
@@ -721,7 +637,19 @@ export function SettingsView() {
         </div>
 
         <div className="settings-scroll">
-          <div className="settings-workspace" data-tab={activeTab}>
+          <div className="settings-workspace" data-tab={activeTab} data-preview-open={previewOpen} style={preview.style}>
+            <div className="settings-preview-actions">
+              <button
+                type="button"
+                className="settings-button settings-button--quiet"
+                aria-expanded={previewOpen}
+                aria-controls="settings-preview"
+                onClick={() => setPreviewChoices((previous) => ({ ...previous, [activeTab]: !previewOpen }))}
+              >
+                <Captions size={16} aria-hidden="true" />
+                {t(previewOpen ? "收起字幕预览" : "预览字幕")}
+              </button>
+            </div>
             <div className="settings-main-column">
               <Tabs.Content
                 value={activeTab}
@@ -796,15 +724,9 @@ export function SettingsView() {
                 ) : null}
               </Tabs.Content>
             </div>
-            <aside className="settings-preview-rail" aria-label={t("字幕预览")}>
-              {activeTab === "subtitles" ? (
-                <PreviewStage draft={draft} needsSetup={needsSetup} />
-              ) : (
-                <details className="settings-preview-disclosure">
-                  <summary>{t("预览字幕")}</summary>
-                  <PreviewStage draft={draft} needsSetup={needsSetup} />
-                </details>
-              )}
+            {previewOpen ? <SettingsSplitHandle split="preview" handle={preview.handle} /> : null}
+            <aside id="settings-preview" className="settings-preview-rail" aria-label={t("字幕预览")} hidden={!previewOpen}>
+              {previewOpen ? <PreviewStage draft={draft} needsSetup={needsSetup} /> : null}
             </aside>
           </div>
         </div>
