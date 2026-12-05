@@ -3,8 +3,8 @@
 ;   the installed version, because silent installs bypass that page.
 ; - Install/uninstall refuse while Sidecar is alive; no process-name killing.
 ; - HARRY user data is not deleted by this hook. The Tauri uninstall checkbox
-;   only removes Tauri/WebView2 bundle cache, as stated by the custom English
-;   language file. A native-handle-anchored deletion flow is future work.
+;   removes the Tauri bundle directories, including the WebView2 profile.
+;   The custom English label describes that scope. A native-handle-anchored deletion flow is future work.
 
 !include LogicLib.nsh
 

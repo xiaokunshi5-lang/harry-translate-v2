@@ -45,7 +45,7 @@ an unrelated process that happens to share the Sidecar executable name.
 The Tauri uninstaller checkbox is relabeled through a small custom English
 language file:
 
-`Delete Tauri/WebView2 cache only (HARRY user data is kept)`
+`Delete app web profile (keep HARRY data)`
 
 The custom file contains the current 27 Tauri English messages with only
 `deleteAppData` changed. It does not copy the NSIS installer template.
@@ -56,8 +56,10 @@ application data directory:
 `%LOCALAPPDATA%\HARRY Translate Data`
 
 is always retained by the installer, whether the checkbox is selected or not.
-The Tauri-generated uninstaller may remove its own bundle-id cache directories
-and registry entries; those are not the HARRY user-data directory.
+With the checkbox selected, the Tauri-generated uninstaller removes the
+`com.harry.translate.windows` directories under the current user's local and
+roaming AppData folders and clears its installer settings. This includes the
+WebView2 profile, which can hold cookies, site storage and cache.
 
 A path-based recursive delete was rejected because the reparse-point check and
 the later path-based read/delete are subject to a path race, and the
@@ -86,8 +88,8 @@ behavior.
 - Upgrade N -> N+1 and confirm `HARRY Translate Data` is preserved.
 - Start the Sidecar without the host, then run install and uninstall; confirm
   both refuse and do not kill the process.
-- Uninstall with the checkbox cleared; confirm Tauri cache and
-  `HARRY Translate Data` behavior matches this document.
-- Uninstall with the checkbox selected; confirm only Tauri/WebView2 cache is
-  removed and `HARRY Translate Data` is retained.
+- Uninstall with the checkbox cleared and confirm the app web profile and
+  `HARRY Translate Data` are retained.
+- Uninstall with the checkbox selected in a test profile. Confirm the bundle-id
+  directories are removed and `HARRY Translate Data` is retained.
 - Uninstall with `/UPDATE`; confirm `HARRY Translate Data` is retained.

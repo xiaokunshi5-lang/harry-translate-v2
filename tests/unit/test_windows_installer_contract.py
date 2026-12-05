@@ -68,14 +68,14 @@ class WindowsInstallerContractTests(unittest.TestCase):
         ):
             self.assertNotIn(forbidden, text)
 
-    def test_custom_english_language_file_changes_checkbox_scope(self) -> None:
+    def test_uninstall_label_describes_web_profile_removal(self) -> None:
         text = ENGLISH.read_text(encoding="utf-8")
         lines = [line for line in text.splitlines() if line.startswith("LangString ")]
 
         self.assertEqual(len(lines), 27)
         self.assertIn(
             'LangString deleteAppData ${LANG_ENGLISH} '
-            '"Delete Tauri/WebView2 cache only (HARRY user data is kept)"',
+            '"Delete app web profile (keep HARRY data)"',
             text,
         )
         self.assertNotIn('"Delete the application data"', text)
