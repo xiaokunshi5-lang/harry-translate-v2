@@ -1319,22 +1319,10 @@ body:has(:is(.settings-shell, .monitor-shell)[data-appearance="dark"]) .workspac
 }
 .monitor-shell .monitor-focus { padding-block-start: clamp(12px, 2.5vw, 32px); gap: 12px; }
 .monitor-caption-frame {
-  --stage-chrome: #f7faf7;
-  --stage-ink: #233128;
-  --stage-muted: #445a4d;
-  --stage-divider: #d1e1d6;
-  --stage-hover: #e5f1e9;
   --display-backdrop: #2c2d31;
   border-color: var(--stage-divider);
   background: var(--stage-chrome);
   box-shadow: none;
-}
-.monitor-shell[data-appearance="dark"] .monitor-caption-frame {
-  --stage-chrome: #252823;
-  --stage-ink: #f2f4ee;
-  --stage-muted: #bec5b9;
-  --stage-divider: #41473e;
-  --stage-hover: #333a2e;
 }
 .monitor-caption-frame__header {
   display: flex;
@@ -1910,12 +1898,17 @@ body:has(.workspace-theme[data-theme="prism"][data-appearance="dark"]) .workspac
   .settings-shell.workspace-theme .settings-sidebar[data-sidebar-contrast="integrated"] .settings-nav button[role="tab"][data-state="active"] { color: var(--palette-detail); }
   .settings-shell.workspace-theme[data-theme] .settings-nav button[role="tab"][data-state="active"] > svg { color: inherit; }
 }
-.monitor-shell.workspace-theme[data-theme] .monitor-caption-frame {
+.monitor-shell.workspace-theme[data-theme] {
   --stage-chrome: var(--palette-panel);
   --stage-ink: var(--ink);
   --stage-muted: var(--muted);
   --stage-divider: var(--line);
   --stage-hover: var(--palette-soft);
+}
+.monitor-shell.workspace-theme[data-theme] .monitor-caption-frame {
+  container: monitor-caption / inline-size;
+  background: var(--stage-chrome);
+  border-color: var(--stage-divider);
 }
 .monitor-shell.workspace-theme[data-theme] .monitor-brand .settings-brand__mark { background: var(--palette-soft); }
 
@@ -2024,4 +2017,65 @@ body:has(.workspace-theme[data-theme]) .workspace-select-menu {
 }
 @media (max-width: 440px) {
   .workspace-preferences__header, .workspace-preferences__footer, .workspace-preferences__body { padding-inline: 14px; }
+}
+
+/* Size settings chrome against its actual columns, including while the sidebar is dragged. */
+.settings-sidebar { container: settings-sidebar / inline-size; }
+.settings-content { container: settings-content / inline-size; }
+.settings-nav button[role="tab"] strong { overflow-wrap: normal; }
+.settings-nav button[role="tab"] .settings-nav__compact-label,
+.settings-sidebar__preferences .workspace-preferences-trigger__compact { display: none; }
+.settings-sidebar__preferences .workspace-preferences-trigger > span {
+  min-inline-size: 0;
+  white-space: normal;
+}
+@container settings-sidebar (max-width: 12rem) {
+  .settings-nav button[role="tab"]:lang(en) .settings-nav__label,
+  .settings-sidebar__preferences .workspace-preferences-trigger__label { display: none; }
+  .settings-nav button[role="tab"]:lang(en) .settings-nav__compact-label,
+  .settings-sidebar__preferences .workspace-preferences-trigger__compact { display: block; }
+}
+@media (max-width: 50rem) {
+  .settings-nav button[role="tab"] { min-height: 54px; }
+  .settings-nav button[role="tab"]:lang(en) .settings-nav__label { display: none; }
+  .settings-nav button[role="tab"]:lang(en) .settings-nav__compact-label { display: block; }
+}
+.settings-topbar h1 { min-width: 0; white-space: normal; overflow-wrap: anywhere; }
+.settings-realtime-switch { min-width: 0; }
+.settings-realtime-switch__heading {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 10px;
+}
+.settings-realtime-switch__heading .settings-topbar__status { display: flex; max-inline-size: 100%; padding: 0; margin: 0; }
+.settings-realtime-switch__heading .settings-engine-pill { min-inline-size: 0; padding: 0; }
+.settings-realtime-switch__heading .language-status-capsule { min-inline-size: 0; white-space: normal; overflow-wrap: anywhere; }
+@container settings-content (max-width: 60rem) {
+  .settings-topbar {
+    grid-template-areas: "title display" "realtime realtime";
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 4px 12px;
+  }
+  .settings-realtime-actions { justify-content: flex-start; }
+  .settings-realtime-actions .settings-realtime-switch { padding-inline: 0; border-inline-start: 0; }
+}
+@container settings-content (max-width: 25rem) {
+  .settings-topbar { grid-template-columns: minmax(0, 1fr) minmax(0, max-content); }
+  .settings-auxiliary-action .settings-back { max-inline-size: 8.5rem; white-space: normal; }
+}
+
+.monitor-caption-frame__tools { justify-content: flex-start; gap: 4px 8px; }
+.monitor-caption-frame__tools > * { flex: 0 0 auto; }
+.monitor-caption-frame__tools .monitor-display-control { white-space: nowrap; }
+.monitor-caption-frame__tools .monitor-display-control:disabled { opacity: .55; }
+.monitor-caption-settings { width: min(420px, calc(100% - 24px)); }
+@container monitor-caption (max-width: 54rem) {
+  .monitor-caption-frame__title { flex-basis: 100%; }
+  .monitor-caption-frame__tools { width: 100%; margin-inline-start: 0; }
+}
+@container monitor-caption (max-width: 31rem) {
+  .monitor-caption-frame__tools .monitor-language-switch > span,
+  .monitor-caption-settings-trigger > span { display: none; }
+  #monitor-fullscreen { margin-inline-start: auto; }
 }

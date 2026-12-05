@@ -11,6 +11,7 @@ import {
   Palette,
   Radio,
   Settings2,
+  X,
 } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { BrandMark, WorkspacePreferences, useWorkspaceAppearance } from "../components/WorkspaceChrome";
@@ -24,6 +25,7 @@ import type {
   EngineEvent,
   HealthResponse,
   LanguageCode,
+  SubtitleDisplayMode,
   SubtitleEmphasis,
   SummarySnapshot,
   UserSettings,
@@ -251,12 +253,26 @@ const MONITOR_BACKDROPS = [
 
 type MonitorBackdrop = (typeof MONITOR_BACKDROPS)[number]["id"];
 
+const CAPTION_MODES = [
+  { value: "original", label: "原文" },
+  { value: "translation", label: "译文" },
+  { value: "bilingual", label: "双语" },
+] as const satisfies ReadonlyArray<{ value: SubtitleDisplayMode; label: Message }>;
+
+const CAPTION_SCALES = [
+  { value: 0.8, label: "较小" },
+  { value: 1, label: "跟随设置" },
+  { value: 1.25, label: "较大" },
+] as const satisfies ReadonlyArray<{ value: number; label: Message }>;
+
 function SubtitleRows({
   settings,
   state,
+  scale,
 }: {
   settings: UserSettings;
   state: ChannelState;
+  scale: number;
 }) {
   const { t } = useLocale();
   const showSource = settings.subtitle_display_mode !== "translation";
@@ -271,7 +287,7 @@ function SubtitleRows({
           style: {
             ...sourceEmphasis,
             color: settings.mic_subtitle_color,
-            fontSize: `${settings.source_font_size}px`,
+            fontSize: `${settings.source_font_size * scale}px`,
           },
         }
       : null,
@@ -282,7 +298,7 @@ function SubtitleRows({
           style: {
             ...targetEmphasis,
             color: settings.subtitle_color,
-            fontSize: `${settings.target_font_size}px`,
+            fontSize: `${settings.target_font_size * scale}px`,
           },
         }
       : null,
@@ -371,6 +387,9 @@ export function MonitorScreens() {
   const theme = useWorkspaceAppearance();
   const path = window.location.pathname;
   const captionFrame = useRef<HTMLElement>(null);
+  const captionDialog = useRef<HTMLDialogElement>(null);
+  const [captionMode, setCaptionMode] = useState<SubtitleDisplayMode | null>(null);
+  const [captionScale, setCaptionScale] = useState<number>(1);
   const [backdrop, setBackdrop] = useState<MonitorBackdrop>("graphite");
   const [isFullscreen, setIsFullscreen] = useState(false);
   const [windowExpanded, setWindowExpanded] = useState(false);
@@ -388,7 +407,7 @@ export function MonitorScreens() {
   useEffect(() => {
     if (!windowExpanded) return;
     const exitOnEscape = (event: KeyboardEvent) => {
-      if (event.key === "Escape") setWindowExpanded(false);
+      if (event.key === "Escape" && !captionDialog.current?.open) setWindowExpanded(false);
     };
     window.addEventListener("keydown", exitOnEscape);
     return () => window.removeEventListener("keydown", exitOnEscape);
@@ -560,24 +579,24 @@ export function MonitorScreens() {
               </span>
             </div>
             <div className="monitor-caption-frame__tools">
-            {canSwitchTarget ? (
-              <div className="monitor-language-switch">
-                <Languages size={15} />
-                <span>{t("目标语言")}</span>
-                <Select
-                  ariaLabel={t("目标语言快速切换")}
-                  value={effectiveTarget}
-                  disabled={!settings || switching}
-                  onChange={(next) => void changeTarget(next)}
-                >
-                  {TARGET_LANGUAGES.map((language) => (
-                    <option key={language.value} value={language.value}>
-                      {t(language.label)}
-                    </option>
-                  ))}
-                </Select>
-              </div>
-            ) : null}
+              {canSwitchTarget ? (
+                <div className="monitor-language-switch">
+                  <Languages size={15} />
+                  <span>{t("目标语言")}</span>
+                  <Select
+                    ariaLabel={t("目标语言快速切换")}
+                    value={effectiveTarget}
+                    disabled={!settings || switching}
+                    onChange={(next) => void changeTarget(next)}
+                  >
+                    {TARGET_LANGUAGES.map((language) => (
+                      <option key={language.value} value={language.value}>
+                        {t(language.label)}
+                      </option>
+                    ))}
+                  </Select>
+                </div>
+              ) : null}
               <div className="monitor-display-control" title={t("字幕区背景")}>
                 <Palette size={16} aria-hidden="true" />
                 <Select
@@ -596,6 +615,18 @@ export function MonitorScreens() {
               </div>
               <button
                 type="button"
+                className="monitor-display-control monitor-caption-settings-trigger"
+                aria-haspopup="dialog"
+                aria-label={t("大屏字幕设置")}
+                title={t("大屏字幕设置")}
+                disabled={!settings}
+                onClick={() => captionDialog.current?.showModal()}
+              >
+                <Captions size={16} aria-hidden="true" />
+                <span>{t("大屏字幕设置")}</span>
+              </button>
+              <button
+                type="button"
                 id="monitor-fullscreen"
                 className="monitor-display-control"
                 aria-disabled={fullscreenBusy || undefined}
@@ -607,7 +638,55 @@ export function MonitorScreens() {
             </div>
           </header>
           {settings ? (
-            <SubtitleRows settings={settings} state={channelState} />
+            <>
+              <SubtitleRows
+                settings={captionMode ? { ...settings, subtitle_display_mode: captionMode } : settings}
+                state={channelState}
+                scale={captionScale}
+              />
+              <dialog
+                ref={captionDialog}
+                className="workspace-preferences monitor-caption-settings"
+                aria-labelledby="monitor-caption-settings-title"
+              >
+                <div className="workspace-preferences__panel">
+                  <header className="workspace-preferences__header">
+                    <h2 id="monitor-caption-settings-title">{t("大屏字幕设置")}</h2>
+                    <button type="button" aria-label={t("关闭字幕设置")} onClick={() => captionDialog.current?.close()}>
+                      <X size={18} aria-hidden="true" />
+                    </button>
+                  </header>
+                  <div className="workspace-preferences__body">
+                    <fieldset>
+                      <legend>{t("字幕模式")}</legend>
+                      <div className="workspace-preferences__options">
+                        <label>
+                          <input type="radio" name="monitor-caption-mode" checked={captionMode === null} onChange={() => setCaptionMode(null)} />
+                          <span>{t("跟随设置")}</span>
+                        </label>
+                        {CAPTION_MODES.map(({ value, label }) => (
+                          <label key={value}>
+                            <input type="radio" name="monitor-caption-mode" checked={captionMode === value} onChange={() => setCaptionMode(value)} />
+                            <span>{t(label)}</span>
+                          </label>
+                        ))}
+                      </div>
+                    </fieldset>
+                    <fieldset>
+                      <legend>{t("字幕字号")}</legend>
+                      <div className="workspace-preferences__options">
+                        {CAPTION_SCALES.map(({ value, label }) => (
+                          <label key={value}>
+                            <input type="radio" name="monitor-caption-scale" checked={captionScale === value} onChange={() => setCaptionScale(value)} />
+                            <span>{t(label)}</span>
+                          </label>
+                        ))}
+                      </div>
+                    </fieldset>
+                  </div>
+                </div>
+              </dialog>
+            </>
           ) : (
             <div className="monitor-focus__loading">{t("正在读取单窗字幕配置…")}</div>
           )}

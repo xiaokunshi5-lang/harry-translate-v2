@@ -238,6 +238,74 @@ export async function verifyInterfaceLayout(browser, baseUrl, outputDir) {
     await settings.locator('.settings-shell[data-theme="ice"][data-appearance="dark"]').waitFor();
 
     assert.equal(await sidebar.getAttribute("data-sidebar-contrast"), "integrated");
+
+    await openPreferences(settings, "界面偏好");
+    await choosePreference(settings, "English");
+    await closePreferences(settings);
+    await settings.evaluate(() => localStorage.removeItem("harry.settings.layout.sidebar"));
+    await settings.setViewportSize({ width: 1155, height: 1253 });
+    await settings.goto(`${baseUrl}/settings?appearance=dark&sidebarWidth=152`);
+    await settings.getByRole("button", { name: "Interface preferences" }).waitFor();
+    const railGeometry = await sidebar.evaluate((rail) => {
+      const trigger = rail.querySelector(".workspace-preferences-trigger");
+      return {
+        railFits: rail.scrollWidth <= rail.clientWidth,
+        buttonFits: trigger.scrollWidth <= trigger.clientWidth,
+        tabHeights: [...new Set([...rail.querySelectorAll('[role="tab"]')].map((tab) => tab.offsetHeight))],
+      };
+    });
+    assert.ok(railGeometry.railFits && railGeometry.buttonFits);
+    assert.equal(railGeometry.tabHeights.length, 1, "compact English navigation should align");
+
+    await settings.setViewportSize({ width: 1097, height: 977 });
+    await settings.goto(`${baseUrl}/settings?appearance=dark&sidebarWidth=246`);
+    await settings.getByRole("tab", { name: "Audio & languages" }).click();
+    const statusGeometry = await settings.locator(".settings-topbar").evaluate((header) => {
+      const title = header.querySelector("h1").getBoundingClientRect();
+      const status = header.querySelector(".settings-engine-pill");
+      return { grouped: !!status.closest(".settings-realtime-switch__heading"), titleBottom: title.bottom, statusTop: status.getBoundingClientRect().top, contentWidth: header.offsetWidth };
+    });
+    assert.ok(statusGeometry.grouped && statusGeometry.statusTop > statusGeometry.titleBottom,
+      `engine status should sit with its switch: ${JSON.stringify(statusGeometry)}`);
+
+    await monitor.route("**/api/health", async (route) => {
+      const health = await route.fetch();
+      await route.fulfill({ response: health, json: { ...await health.json(), needs_setup: false } });
+    });
+    await monitor.routeWebSocket("**/ws/main", (socket) => {
+      socket.send(JSON.stringify({ type: "subtitle", source_text: "Conference begins now", target_text: "会议现在开始".repeat(18) + " 1234567890".repeat(12) }));
+    });
+    await monitor.setViewportSize({ width: 390, height: 580 });
+    await monitor.goto(`${baseUrl}/?appearance=light&theme=lime`);
+    const captionFrame = monitor.locator(".monitor-caption-frame");
+    const captionTools = captionFrame.locator(".monitor-caption-frame__tools");
+    const captionTrigger = captionFrame.getByRole("button", { name: "Caption settings", exact: true });
+    await captionTrigger.waitFor();
+    const toolbarColors = await captionTools.evaluate((toolbar) => {
+      const surface = getComputedStyle(toolbar.closest(".monitor-caption-frame")).backgroundColor;
+      return [...toolbar.querySelectorAll("button")].map((button) => [getComputedStyle(button).color, surface]);
+    });
+    assert.ok(toolbarColors.every(([ink, surface]) => contrast(ink, surface) >= 4.5));
+    assert.equal(await captionTools.evaluate((toolbar) => toolbar.scrollWidth <= toolbar.clientWidth), true);
+
+    const translation = captionFrame.locator(".monitor-subtitle-row--target");
+    const original = captionFrame.locator(".monitor-subtitle-row--source");
+    await translation.waitFor();
+    const baseSize = await translation.evaluate((row) => parseFloat(getComputedStyle(row).fontSize));
+    await captionFrame.getByRole("button", { name: "Full screen", exact: true }).click();
+    await captionTrigger.click();
+    const captionDialog = captionFrame.getByRole("dialog", { name: "Caption settings" });
+    await captionDialog.getByText("Translation", { exact: true }).click();
+    await captionDialog.getByText("Larger", { exact: true }).click();
+    await captionDialog.getByRole("button", { name: "Close caption settings" }).click();
+    assert.equal(await original.count(), 0);
+    await monitor.waitForFunction((expectedSize) => {
+      const row = document.querySelector(".monitor-subtitle-row--target");
+      return row && parseFloat(getComputedStyle(row).fontSize) === expectedSize;
+    }, baseSize * 1.25);
+    assert.equal(await translation.evaluate((row) => row.scrollWidth <= row.clientWidth), true,
+      "long captions should wrap at the larger size in full screen");
+    await captionFrame.getByRole("button", { name: "Exit full screen", exact: true }).click();
   } finally {
     await context.close();
   }

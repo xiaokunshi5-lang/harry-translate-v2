@@ -146,7 +146,8 @@ export function WorkspacePreferences({ preferences, showSidebarContrast = false 
         onClick={() => dialog.current?.showModal()}
       >
         <Settings2 size={18} aria-hidden="true" />
-        <span>{t("界面偏好")}</span>
+        <span className="workspace-preferences-trigger__label">{t("界面偏好")}</span>
+        {showSidebarContrast ? <span className="workspace-preferences-trigger__compact">{t("偏好设置")}</span> : null}
       </button>
       <dialog
         ref={dialog}

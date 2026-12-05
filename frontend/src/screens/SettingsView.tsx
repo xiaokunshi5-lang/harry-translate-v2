@@ -54,13 +54,14 @@ type TabId = "providers" | "audio" | "subtitles" | "glossary" | "general";
 const TABS: Array<{
   id: TabId;
   label: Message;
+  compactLabel: Message;
   icon: typeof SlidersHorizontal;
 }> = [
-  { id: "providers", label: "模型与服务", icon: SlidersHorizontal },
-  { id: "audio", label: "声音与语言", icon: Mic2 },
-  { id: "subtitles", label: "字幕与外观", icon: Captions },
-  { id: "glossary", label: "热词与总结", icon: BookOpenText },
-  { id: "general", label: "通用与诊断", icon: Gauge },
+  { id: "providers", label: "模型与服务", compactLabel: "模型", icon: SlidersHorizontal },
+  { id: "audio", label: "声音与语言", compactLabel: "声音", icon: Mic2 },
+  { id: "subtitles", label: "字幕与外观", compactLabel: "字幕", icon: Captions },
+  { id: "glossary", label: "热词与总结", compactLabel: "热词", icon: BookOpenText },
+  { id: "general", label: "通用与诊断", compactLabel: "通用", icon: Gauge },
 ];
 
 // Settings only subscribes to the passive /ws/config feed, never /ws/main.
@@ -537,10 +538,13 @@ export function SettingsView() {
               <Tabs.Trigger
                 key={tab.id}
                 value={tab.id}
+                aria-label={t(tab.label)}
+                title={t(tab.label)}
                 className={activeTab === tab.id ? "is-selected" : ""}
               >
                 <Icon size={18} aria-hidden="true" />
-                <strong>{t(tab.label)}</strong>
+                <strong className="settings-nav__label">{t(tab.label)}</strong>
+                <strong className="settings-nav__compact-label">{t(tab.compactLabel)}</strong>
               </Tabs.Trigger>
             );
           })}
@@ -581,22 +585,24 @@ export function SettingsView() {
             <h1>{activeLabel}</h1>
           </div>
           <div className="settings-realtime-actions">
-            <div className="settings-topbar__status">
-              <span className="settings-engine-pill">
-                <LanguageStatusCapsule
-                  compact
-                  engineState={mainEngine?.state || "idle"}
-                  healthStatus={mainEngine?.health_status || mainEngine?.state || "idle"}
-                  reason={mainEngine?.reason || (needsSetup ? "needs_setup" : "")}
-                  backoffSeconds={mainEngine?.backoff_seconds}
-                  reconnectAttempt={mainEngine?.reconnect_attempt}
-                  needsSetup={needsSetup}
-                />
-              </span>
-            </div>
             <div className="settings-realtime-switch">
               <span className="settings-realtime-switch__copy">
-                <strong>{t("实时翻译")}</strong>
+                <span className="settings-realtime-switch__heading">
+                  <strong>{t("实时翻译")}</strong>
+                  <span className="settings-topbar__status">
+                    <span className="settings-engine-pill">
+                      <LanguageStatusCapsule
+                        compact
+                        engineState={mainEngine?.state || "idle"}
+                        healthStatus={mainEngine?.health_status || mainEngine?.state || "idle"}
+                        reason={mainEngine?.reason || (needsSetup ? "needs_setup" : "")}
+                        backoffSeconds={mainEngine?.backoff_seconds}
+                        reconnectAttempt={mainEngine?.reconnect_attempt}
+                        needsSetup={needsSetup}
+                      />
+                    </span>
+                  </span>
+                </span>
                 <small
                   id="realtime-switch-state"
                   aria-live="polite"
