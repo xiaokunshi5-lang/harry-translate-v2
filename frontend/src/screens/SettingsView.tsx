@@ -130,6 +130,21 @@ export function openBrowserFallback(
   }
 }
 
+const COMPACT_SETTINGS = "(max-width: 520px)";
+
+function useCompactSettings() {
+  const [compact, setCompact] = useState(() => window.matchMedia?.(COMPACT_SETTINGS)?.matches ?? false);
+  useEffect(() => {
+    const media = window.matchMedia?.(COMPACT_SETTINGS);
+    if (!media) return;
+    const update = () => setCompact(media.matches);
+    media.addEventListener("change", update);
+    update();
+    return () => media.removeEventListener("change", update);
+  }, []);
+  return compact;
+}
+
 export function SettingsView() {
   const { t } = useLocale();
   const { dark, appearance, toggleAppearance, workspaceHref } = useWorkspaceAppearance();
@@ -137,7 +152,8 @@ export function SettingsView() {
   const preview = useSettingsSplit("preview");
   const [previewChoices, setPreviewChoices] = useState<Partial<Record<TabId, boolean>>>({});
   const [activeTab, setActiveTab] = useState<TabId>("providers");
-  const previewOpen = previewChoices[activeTab] ?? activeTab === "subtitles";
+  const compact = useCompactSettings();
+  const previewOpen = previewChoices[activeTab] ?? (activeTab === "subtitles" && !compact);
   const [overlayStatus, setOverlayStatus] = useState<OverlayStatus>(
     INITIAL_OVERLAY_STATUS,
   );

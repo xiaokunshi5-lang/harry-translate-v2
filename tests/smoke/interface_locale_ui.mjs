@@ -48,6 +48,20 @@ export async function verifyInterfaceLayout(browser, baseUrl, outputDir) {
       (rows) => rows.map((row) => getComputedStyle(row).fontSize),
     ), ["48px", "48px"]);
 
+    const showPreview = settings.getByRole("button", { name: "Preview captions" });
+    await settings.setViewportSize({ width: 520, height: 844 });
+    await showPreview.waitFor();
+    assert.equal(await showPreview.getAttribute("aria-expanded"), "false");
+    assert.equal(await preview.isVisible(), false);
+    const firstSetting = settings.getByRole("heading", { name: "Overlay & immersive mode" });
+    await firstSetting.waitFor();
+    assert.ok((await firstSetting.boundingBox()).y < 580, "compact settings should reach the first control group promptly");
+    await settings.setViewportSize({ width: 521, height: 844 });
+    await preview.waitFor();
+    await settings.setViewportSize({ width: 390, height: 844 });
+    await showPreview.click();
+    await preview.waitFor();
+
     for (const [width, height, layout] of [
       [1920, 1080, "side"],
       [1440, 900, "side"], [1440, 580, "side"], [1051, 760, "stack"],
@@ -152,10 +166,16 @@ export async function verifyInterfaceLayout(browser, baseUrl, outputDir) {
           selected: [selected.color, selected.backgroundColor],
           sidebar: sidebar.backgroundImage,
           content: styles(".settings-shell").backgroundColor,
+          copy: styles(".settings-shell").color,
         };
       });
       for (const element of ["primary", "appearance", "selected"]) {
         assert.ok(contrast(...colors[element]) >= 4.5, `${appearance}: ${element} contrast`);
+      }
+      assert.ok(contrast(colors.copy, colors.content) >= 4.5, `${appearance}: body text contrast`);
+      if (appearance === "dark") {
+        assert.equal(colors.content, "rgb(20, 22, 18)");
+        assert.equal(colors.primary[1], "rgb(166, 231, 118)");
       }
       palette.push(colors);
       await settings.screenshot({ path: path.join(outputDir, `settings-palette-${appearance}.png`) });
