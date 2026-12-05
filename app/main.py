@@ -1414,8 +1414,13 @@ def _bootstrap_runtime_assets(root: Path) -> None:
             if source.is_file():
                 shutil.copy2(source, target_bank / name)
     config_path = root / "config" / "glossary.json"
+    if IS_WINDOWS:
+        assert_safe_parent_path(config_path)
+        assert_safe_regular_target(config_path)
+        if config_path.is_file():
+            secure_file(config_path)
+            return
     if not config_path.is_file():
-        config_path.parent.mkdir(parents=True, exist_ok=True)
         payload = {
             "_version": "1.0",
             "description": "HARRY Translate runtime glossary",
@@ -1424,12 +1429,14 @@ def _bootstrap_runtime_assets(root: Path) -> None:
             "terms_en_to_zh": {},
             "_enabled_packs": ["00_base_emergency", "01_curated_everyday"],
         }
-        temp_path = config_path.with_name(f".{config_path.name}.bootstrap.tmp")
-        temp_path.write_text(
-            json.dumps(payload, ensure_ascii=False, indent=2) + "\n",
-            encoding="utf-8",
-        )
-        os.replace(temp_path, config_path)
+        content = json.dumps(payload, ensure_ascii=False, indent=2) + "\n"
+        if IS_WINDOWS:
+            atomic_write_text(config_path, content)
+        else:
+            config_path.parent.mkdir(parents=True, exist_ok=True)
+            temp_path = config_path.with_name(f".{config_path.name}.bootstrap.tmp")
+            temp_path.write_text(content, encoding="utf-8")
+            os.replace(temp_path, config_path)
 
 
 def create_app(

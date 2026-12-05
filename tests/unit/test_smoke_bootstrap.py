@@ -5,6 +5,7 @@ import hashlib
 import json
 import platform
 import sys
+import tempfile
 import unittest
 from pathlib import Path
 
@@ -55,6 +56,38 @@ class SmokeBootstrapTests(unittest.TestCase):
             source = (ROOT / relative).read_text(encoding="utf-8")
             with self.subTest(path=relative):
                 compile(source, relative, "exec")
+
+    @unittest.skipUnless(sys.platform == "win32", "Windows DACL contract")
+    def test_frozen_runtime_bootstrap_creates_private_glossary(self) -> None:
+        from app.main import _bootstrap_runtime_assets
+        from app.secure_io import windows_private_acl
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            _bootstrap_runtime_assets(root)
+            config = root / "config" / "glossary.json"
+            self.assertTrue(windows_private_acl(config))
+            self.assertEqual(
+                json.loads(config.read_text(encoding="utf-8"))["_enabled_packs"],
+                ["00_base_emergency", "01_curated_everyday"],
+            )
+
+    @unittest.skipUnless(sys.platform == "win32", "Windows DACL contract")
+    def test_frozen_runtime_bootstrap_protects_legacy_glossary_in_place(self) -> None:
+        from app.main import _bootstrap_runtime_assets
+        from app.secure_io import windows_acl_snapshot, windows_private_acl
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            config = root / "config" / "glossary.json"
+            config.parent.mkdir()
+            original = b'{"terms_zh_to_en":{"fixture":"value"}}\n'
+            config.write_bytes(original)
+            self.assertFalse(windows_acl_snapshot(config).protected)
+            for _ in range(2):
+                _bootstrap_runtime_assets(root)
+                self.assertTrue(windows_private_acl(config))
+                self.assertEqual(config.read_bytes(), original)
 
     def test_standard_library_event_path_has_no_metering_fields(self) -> None:
         event = {
