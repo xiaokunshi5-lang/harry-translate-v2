@@ -179,8 +179,8 @@ mod tests {
         fs::create_dir(&project).unwrap();
         let first = Scratch::new(&project).unwrap();
         let root = first.path().parent().unwrap();
-        let abandoned = root.join("run-00000001-00000000000000000000000000000002-0000000000000003");
-        let unmarked = root.join("run-00000001-00000000000000000000000000000002-0000000000000004");
+        let abandoned = root.join(format!("{RUN_PREFIX}{:08x}-{:032x}-{:016x}", 1, 2, 3));
+        let unmarked = root.join(format!("{RUN_PREFIX}{:08x}-{:032x}-{:016x}", 1, 2, 4));
         let unrelated = root.join("_MEI123456");
         for directory in [&abandoned, &unmarked, &unrelated] {
             fs::create_dir(directory).unwrap();
