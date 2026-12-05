@@ -172,6 +172,17 @@ export async function verifyInterfaceLayout(browser, baseUrl, outputDir) {
       for (const [palette, name] of palettes) {
         await choosePreference(settings, name);
         assert.equal(await settings.locator(".settings-shell").getAttribute("data-theme"), palette);
+        if (palette === "graphite" && appearance === "light") {
+          const sidebar = settings.locator("#settings-sidebar");
+          const background = () => sidebar.evaluate((el) => getComputedStyle(el).backgroundImage);
+          const contrasting = await background();
+          await choosePreference(settings, "同色侧栏");
+          assert.equal(await sidebar.getAttribute("data-sidebar-contrast"), "integrated");
+          assert.match(await background(), /rgb\(235, 235, 237\).*rgb\(244, 244, 245\)/);
+          assert.notEqual(await background(), contrasting);
+          await choosePreference(settings, "对比侧栏");
+          assert.equal(await background(), contrasting);
+        }
         const colors = await settings.evaluate(() => {
           const styles = (selector) => getComputedStyle(document.querySelector(selector));
           const action = styles(".settings-button--primary");
@@ -204,6 +215,9 @@ export async function verifyInterfaceLayout(browser, baseUrl, outputDir) {
     await monitor.goto(`${baseUrl}/`);
     await openPreferences(settings, "界面偏好");
     await settings.setViewportSize({ width: 390, height: 580 });
+    await choosePreference(settings, "同色侧栏");
+    const sidebar = settings.locator("#settings-sidebar");
+    assert.equal(await sidebar.getAttribute("data-sidebar-contrast"), "integrated");
     await choosePreference(settings, "虹彩玻璃");
     await choosePreference(settings, "跟随系统");
     await settings.emulateMedia({ colorScheme: "dark" });
@@ -222,6 +236,8 @@ export async function verifyInterfaceLayout(browser, baseUrl, outputDir) {
     await settings.locator('.settings-shell[data-theme="ice"]').waitFor();
     await settings.reload();
     await settings.locator('.settings-shell[data-theme="ice"][data-appearance="dark"]').waitFor();
+
+    assert.equal(await sidebar.getAttribute("data-sidebar-contrast"), "integrated");
   } finally {
     await context.close();
   }

@@ -5,11 +5,17 @@ import { useEffect, useId, useRef, useState } from "react";
 const DARK_SCHEME = "(prefers-color-scheme: dark)";
 const MODE_KEY = "harry.interface-appearance";
 const THEME_KEY = "harry.interface-theme";
+const SIDEBAR_CONTRAST_KEY = "harry.sidebar-contrast";
 
 const MODES = [
   { id: "system", label: "跟随系统" },
   { id: "light", label: "浅色外观" },
   { id: "dark", label: "夜间模式" },
+] as const satisfies ReadonlyArray<{ id: string; label: Message }>;
+
+const SIDEBAR_CONTRAST_OPTIONS = [
+  { id: "contrast", label: "对比侧栏" },
+  { id: "integrated", label: "同色侧栏" },
 ] as const satisfies ReadonlyArray<{ id: string; label: Message }>;
 
 const THEME_GROUPS = [
@@ -18,11 +24,17 @@ const THEME_GROUPS = [
   { label: "冷色系", themes: [{ id: "ice", label: "冰蓝" }, { id: "prism", label: "虹彩玻璃" }] },
 ] as const satisfies ReadonlyArray<{ label: Message; themes: ReadonlyArray<{ id: string; label: Message }> }>;
 
+type SidebarContrast = typeof SIDEBAR_CONTRAST_OPTIONS[number]["id"];
+
 type Mode = typeof MODES[number]["id"];
 type Theme = typeof THEME_GROUPS[number]["themes"][number]["id"];
 
 function parseMode(value: string | null): Mode | undefined {
   return MODES.find(({ id }) => id === value)?.id;
+}
+
+function parseSidebarContrast(value: string | null): SidebarContrast | undefined {
+  return SIDEBAR_CONTRAST_OPTIONS.find(({ id }) => id === value)?.id;
 }
 
 function parseTheme(value: string | null): Theme | undefined {
@@ -59,6 +71,9 @@ function storePreference(query: string, key: string, value: string) {
 export function useWorkspaceAppearance() {
   const [mode, setMode] = useState(() => initialPreference("appearance", MODE_KEY, parseMode, "system"));
   const [theme, setTheme] = useState(() => initialPreference("theme", THEME_KEY, parseTheme, "lime"));
+  const [sidebarContrast, setSidebarContrast] = useState(() =>
+    initialPreference("sidebarContrast", SIDEBAR_CONTRAST_KEY, parseSidebarContrast, "contrast"),
+  );
   const [systemDark, setSystemDark] = useState(() => window.matchMedia?.(DARK_SCHEME)?.matches ?? false);
   const appearance = mode === "system" ? (systemDark ? "dark" : "light") : mode;
 
@@ -76,13 +91,16 @@ export function useWorkspaceAppearance() {
       const query = new URLSearchParams(window.location.search);
       if (event.key === MODE_KEY && !parseMode(query.get("appearance"))) setMode(parseMode(event.newValue) ?? "system");
       if (event.key === THEME_KEY && !parseTheme(query.get("theme"))) setTheme(parseTheme(event.newValue) ?? "lime");
+      if (event.key === SIDEBAR_CONTRAST_KEY && !parseSidebarContrast(query.get("sidebarContrast"))) {
+        setSidebarContrast(parseSidebarContrast(event.newValue) ?? "contrast");
+      }
     };
     window.addEventListener("storage", update);
     return () => window.removeEventListener("storage", update);
   }, []);
 
   return {
-    mode, theme, appearance,
+    mode, theme, appearance, sidebarContrast,
     chooseMode(next: Mode) {
       setMode(next);
       storePreference("appearance", MODE_KEY, next);
@@ -91,22 +109,30 @@ export function useWorkspaceAppearance() {
       setTheme(next);
       storePreference("theme", THEME_KEY, next);
     },
+    chooseSidebarContrast(next: SidebarContrast) {
+      setSidebarContrast(next);
+      storePreference("sidebarContrast", SIDEBAR_CONTRAST_KEY, next);
+    },
     workspaceHref(path: string) {
       const query = new URLSearchParams(window.location.search);
       const next = new URLSearchParams();
       if (parseMode(query.get("appearance"))) next.set("appearance", mode);
       if (parseTheme(query.get("theme"))) next.set("theme", theme);
+      if (parseSidebarContrast(query.get("sidebarContrast"))) next.set("sidebarContrast", sidebarContrast);
       return next.size ? `${path}?${next}` : path;
     },
   };
 }
 
-export function WorkspacePreferences({ preferences }: { preferences: ReturnType<typeof useWorkspaceAppearance> }) {
+export function WorkspacePreferences({ preferences, showSidebarContrast = false }: {
+  preferences: ReturnType<typeof useWorkspaceAppearance>;
+  showSidebarContrast?: boolean;
+}) {
   const { locale, setLocale, t } = useLocale();
   const dialog = useRef<HTMLDialogElement>(null);
   const trigger = useRef<HTMLButtonElement>(null);
   const titleId = useId();
-  const { mode, appearance, theme, chooseMode, chooseTheme } = preferences;
+  const { mode, appearance, theme, sidebarContrast, chooseMode, chooseTheme, chooseSidebarContrast } = preferences;
 
   return (
     <>
@@ -157,6 +183,24 @@ export function WorkspacePreferences({ preferences }: { preferences: ReturnType<
                 ))}
               </div>
             </fieldset>
+            {showSidebarContrast && (
+              <fieldset>
+                <legend>{t("左栏对比度")}</legend>
+                <div className="workspace-preferences__options">
+                  {SIDEBAR_CONTRAST_OPTIONS.map(({ id, label }) => (
+                    <label key={id}>
+                      <input
+                        type="radio"
+                        name={`${titleId}-sidebar-contrast`}
+                        checked={sidebarContrast === id}
+                        onChange={() => chooseSidebarContrast(id)}
+                      />
+                      <span>{t(label)}</span>
+                    </label>
+                  ))}
+                </div>
+              </fieldset>
+            )}
             <fieldset className="workspace-preferences__themes" data-preview-appearance={appearance}>
               <legend>{t("主题色系")}</legend>
               {THEME_GROUPS.map((group) => (

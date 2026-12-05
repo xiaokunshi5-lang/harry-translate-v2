@@ -1861,6 +1861,20 @@ body:has(.workspace-theme[data-theme="prism"][data-appearance="dark"]) .workspac
 .workspace-theme[data-theme="ice"][data-appearance="dark"] { --ink: #ebf4f9; --muted: #b3c8d6; }
 .workspace-theme[data-theme="prism"][data-appearance="light"] { --ink: #2b2438; --muted: #595164; }
 .workspace-theme[data-theme="prism"][data-appearance="dark"] { --ink: #f1edf8; --muted: #cbc2d6; }
+.settings-shell.workspace-theme {
+  --integrated-rail-top: color-mix(in srgb, var(--ink) 5%, var(--palette-page));
+  --integrated-rail-bottom: var(--palette-page);
+  --integrated-rail-ink: var(--ink);
+  --integrated-rail-muted: var(--muted);
+}
+.settings-shell.workspace-theme[data-theme="graphite"][data-appearance="light"] {
+  --integrated-rail-top: #ebebed;
+  --integrated-rail-bottom: #f4f4f5;
+}
+.settings-shell.workspace-theme[data-theme="graphite"][data-appearance="dark"] {
+  --integrated-rail-top: #222326;
+  --integrated-rail-bottom: #1c1d20;
+}
 .settings-shell.workspace-theme[data-theme] .settings-sidebar {
   --sidebar-top: var(--palette-nav);
   --sidebar-bottom: var(--palette-nav-end);
@@ -1876,8 +1890,24 @@ body:has(.workspace-theme[data-theme="prism"][data-appearance="dark"]) .workspac
   color: var(--palette-nav-end);
   background: var(--palette-nav-accent);
 }
+.settings-shell.workspace-theme .settings-sidebar[data-sidebar-contrast="integrated"] {
+  --sidebar-top: var(--integrated-rail-top);
+  --sidebar-bottom: var(--integrated-rail-bottom);
+  --ink: var(--integrated-rail-ink);
+  --muted: var(--integrated-rail-muted);
+  --blue-surface: var(--palette-soft);
+  --control-hover: color-mix(in srgb, var(--ink) 8%, var(--sidebar-top));
+  --surface: var(--palette-panel);
+  --line: color-mix(in srgb, var(--ink) 22%, var(--sidebar-top));
+}
+.settings-shell.workspace-theme .settings-sidebar[data-sidebar-contrast="integrated"] .settings-brand__mark {
+  color: var(--palette-detail);
+  background: var(--palette-soft);
+}
 @media (forced-colors: none) {
   .settings-shell.workspace-theme[data-theme] .settings-nav button[role="tab"][data-state="active"] { color: var(--palette-nav-accent); }
+  .settings-shell.workspace-theme .settings-sidebar[data-sidebar-contrast="integrated"] { --focus-ring: var(--palette-detail); }
+  .settings-shell.workspace-theme .settings-sidebar[data-sidebar-contrast="integrated"] .settings-nav button[role="tab"][data-state="active"] { color: var(--palette-detail); }
   .settings-shell.workspace-theme[data-theme] .settings-nav button[role="tab"][data-state="active"] > svg { color: inherit; }
 }
 .monitor-shell.workspace-theme[data-theme] .monitor-caption-frame {
