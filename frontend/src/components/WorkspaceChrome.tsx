@@ -1,67 +1,186 @@
-import { useLocale } from "../i18n/Locale";
-import { Languages, MoonStar, Sun } from "lucide-react";
-import { useEffect, useState } from "react";
+import { useLocale, type Message } from "../i18n/Locale";
+import { Check, Settings2, X } from "lucide-react";
+import { useEffect, useId, useRef, useState } from "react";
 
 const DARK_SCHEME = "(prefers-color-scheme: dark)";
+const MODE_KEY = "harry.interface-appearance";
+const THEME_KEY = "harry.interface-theme";
 
-function isSystemDark() {
-  return typeof window.matchMedia === "function" && window.matchMedia(DARK_SCHEME).matches;
+const MODES = [
+  { id: "system", label: "跟随系统" },
+  { id: "light", label: "浅色外观" },
+  { id: "dark", label: "夜间模式" },
+] as const satisfies ReadonlyArray<{ id: string; label: Message }>;
+
+const THEME_GROUPS = [
+  { label: "绿色系", themes: [{ id: "lime", label: "青柠" }, { id: "pine", label: "松绿" }] },
+  { label: "中性色", themes: [{ id: "graphite", label: "石墨" }] },
+  { label: "冷色系", themes: [{ id: "ice", label: "冰蓝" }, { id: "prism", label: "虹彩玻璃" }] },
+] as const satisfies ReadonlyArray<{ label: Message; themes: ReadonlyArray<{ id: string; label: Message }> }>;
+
+type Mode = typeof MODES[number]["id"];
+type Theme = typeof THEME_GROUPS[number]["themes"][number]["id"];
+
+function parseMode(value: string | null): Mode | undefined {
+  return MODES.find(({ id }) => id === value)?.id;
 }
 
-function readAppearanceOverride() {
-  const appearance = new URLSearchParams(window.location.search).get("appearance");
-  return appearance === "dark" ? true : appearance === "light" ? false : null;
+function parseTheme(value: string | null): Theme | undefined {
+  for (const group of THEME_GROUPS) {
+    const theme = group.themes.find(({ id }) => id === value);
+    if (theme) return theme.id;
+  }
+  return undefined;
+}
+
+function initialPreference<T>(query: string, key: string, parse: (value: string | null) => T | undefined, fallback: T): T {
+  const fromUrl = parse(new URLSearchParams(window.location.search).get(query));
+  if (fromUrl) return fromUrl;
+  try {
+    return parse(localStorage.getItem(key)) ?? fallback;
+  } catch {
+    return fallback;
+  }
+}
+
+function storePreference(query: string, key: string, value: string) {
+  try {
+    localStorage.setItem(key, value);
+  } catch {
+    // Keep the current window usable without browser storage.
+  }
+  const url = new URL(window.location.href);
+  if (url.searchParams.has(query)) {
+    url.searchParams.set(query, value);
+    window.history.replaceState(window.history.state, "", url);
+  }
 }
 
 export function useWorkspaceAppearance() {
-  const [override, setOverride] = useState(readAppearanceOverride);
-  const [systemDark, setSystemDark] = useState(isSystemDark);
-  const dark = override ?? systemDark;
+  const [mode, setMode] = useState(() => initialPreference("appearance", MODE_KEY, parseMode, "system"));
+  const [theme, setTheme] = useState(() => initialPreference("theme", THEME_KEY, parseTheme, "lime"));
+  const [systemDark, setSystemDark] = useState(() => window.matchMedia?.(DARK_SCHEME)?.matches ?? false);
+  const appearance = mode === "system" ? (systemDark ? "dark" : "light") : mode;
 
   useEffect(() => {
-    if (typeof window.matchMedia !== "function") return;
-    const media = window.matchMedia(DARK_SCHEME);
-    const update = (event: MediaQueryListEvent) => setSystemDark(event.matches);
+    const media = window.matchMedia?.(DARK_SCHEME);
+    if (!media) return;
+    const update = () => setSystemDark(media.matches);
     media.addEventListener("change", update);
+    update();
     return () => media.removeEventListener("change", update);
   }, []);
 
+  useEffect(() => {
+    const update = (event: StorageEvent) => {
+      const query = new URLSearchParams(window.location.search);
+      if (event.key === MODE_KEY && !parseMode(query.get("appearance"))) setMode(parseMode(event.newValue) ?? "system");
+      if (event.key === THEME_KEY && !parseTheme(query.get("theme"))) setTheme(parseTheme(event.newValue) ?? "lime");
+    };
+    window.addEventListener("storage", update);
+    return () => window.removeEventListener("storage", update);
+  }, []);
+
   return {
-    dark,
-    appearance: dark ? "dark" : "light",
-    workspaceHref: (path: string) => override === null
-      ? path
-      : `${path}?appearance=${override ? "dark" : "light"}`,
-    toggleAppearance: () => {
-      const nextDark = !dark;
-      const url = new URL(window.location.href);
-      url.searchParams.set("appearance", nextDark ? "dark" : "light");
-      window.history.replaceState(window.history.state, "", url);
-      setOverride(nextDark);
+    mode, theme, appearance,
+    chooseMode(next: Mode) {
+      setMode(next);
+      storePreference("appearance", MODE_KEY, next);
+    },
+    chooseTheme(next: Theme) {
+      setTheme(next);
+      storePreference("theme", THEME_KEY, next);
+    },
+    workspaceHref(path: string) {
+      const query = new URLSearchParams(window.location.search);
+      const next = new URLSearchParams();
+      if (parseMode(query.get("appearance"))) next.set("appearance", mode);
+      if (parseTheme(query.get("theme"))) next.set("theme", theme);
+      return next.size ? `${path}?${next}` : path;
     },
   };
 }
 
-export function AppearanceButton({ id, dark, onToggle }: {
-  id: string;
-  dark: boolean;
-  onToggle: () => void;
-}) {
-  const { t } = useLocale();
-  const Icon = dark ? Sun : MoonStar;
+export function WorkspacePreferences({ preferences }: { preferences: ReturnType<typeof useWorkspaceAppearance> }) {
+  const { locale, setLocale, t } = useLocale();
+  const dialog = useRef<HTMLDialogElement>(null);
+  const trigger = useRef<HTMLButtonElement>(null);
+  const titleId = useId();
+  const { mode, appearance, theme, chooseMode, chooseTheme } = preferences;
+
   return (
-    <button
-      type="button"
-      id={id}
-      className="settings-appearance"
-      aria-pressed={dark}
-      aria-label={t("夜间模式")}
-      title={dark ? t("切换到浅色外观") : t("切换到夜间外观")}
-      onClick={onToggle}
-    >
-      <Icon size={18} aria-hidden="true" />
-      <span aria-hidden="true">{dark ? t("浅色外观") : t("夜间模式")}</span>
-    </button>
+    <>
+      <button
+        type="button"
+        ref={trigger}
+        className="settings-appearance workspace-preferences-trigger"
+        aria-haspopup="dialog"
+        aria-label={t("界面偏好")}
+        title={t("界面偏好")}
+        onClick={() => dialog.current?.showModal()}
+      >
+        <Settings2 size={18} aria-hidden="true" />
+        <span>{t("界面偏好")}</span>
+      </button>
+      <dialog
+        ref={dialog}
+        className="workspace-preferences"
+        aria-labelledby={titleId}
+        onClose={() => trigger.current?.focus({ preventScroll: true })}
+        onClick={(event) => {
+          const bounds = event.currentTarget.getBoundingClientRect();
+          if (event.target === event.currentTarget && (event.clientX < bounds.left || event.clientX > bounds.right || event.clientY < bounds.top || event.clientY > bounds.bottom)) {
+            event.currentTarget.close();
+          }
+        }}
+      >
+        <div className="workspace-preferences__panel">
+          <header className="workspace-preferences__header">
+            <h2 id={titleId}>{t("界面偏好")}</h2>
+            <button type="button" aria-label={t("关闭界面偏好")} onClick={() => dialog.current?.close()}>
+              <X size={18} aria-hidden="true" />
+            </button>
+          </header>
+          <div className="workspace-preferences__body">
+            <fieldset>
+              <legend>{t("界面语言")}</legend>
+              <div className="workspace-preferences__options">
+                <label><input type="radio" name={`${titleId}-language`} checked={locale === "zh-CN"} onChange={() => setLocale("zh-CN")} /><span lang="zh-CN">简体中文</span></label>
+                <label><input type="radio" name={`${titleId}-language`} checked={locale === "en"} onChange={() => setLocale("en")} /><span lang="en">English</span></label>
+              </div>
+            </fieldset>
+            <fieldset>
+              <legend>{t("深浅模式")}</legend>
+              <div className="workspace-preferences__options">
+                {MODES.map(({ id, label }) => (
+                  <label key={id}><input type="radio" name={`${titleId}-mode`} checked={mode === id} onChange={() => chooseMode(id)} /><span>{t(label)}</span></label>
+                ))}
+              </div>
+            </fieldset>
+            <fieldset className="workspace-preferences__themes" data-preview-appearance={appearance}>
+              <legend>{t("主题色系")}</legend>
+              {THEME_GROUPS.map((group) => (
+                <div key={group.label} className="workspace-preferences__family">
+                  <h3>{t(group.label)}</h3>
+                  <div className="workspace-preferences__swatches">
+                    {group.themes.map(({ id, label }) => (
+                      <label className="workspace-preferences__theme" key={id}>
+                        <input type="radio" name={`${titleId}-theme`} checked={theme === id} onChange={() => chooseTheme(id)} />
+                        <span className="workspace-preferences__tile">
+                          <span aria-hidden="true" className="workspace-preferences__sample" data-theme-sample={id}><i /><b /></span>
+                          <span className="workspace-preferences__name">{t(label)}<Check size={15} aria-hidden="true" /></span>
+                        </span>
+                      </label>
+                    ))}
+                  </div>
+                </div>
+              ))}
+            </fieldset>
+          </div>
+          <footer className="workspace-preferences__footer"><button type="button" onClick={() => dialog.current?.close()}>{t("完成")}</button></footer>
+        </div>
+      </dialog>
+    </>
   );
 }
 
@@ -73,23 +192,5 @@ export function BrandMark() {
         <path d="m22 9 5 5-5 5" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" />
       </svg>
     </span>
-  );
-}
-
-export function InterfaceLanguageButton() {
-  const { locale, setLocale, t } = useLocale();
-  const next = locale === "en" ? "zh-CN" : "en";
-  const label = t(next === "en" ? "切换到英文界面" : "切换到简体中文界面");
-  return (
-    <button
-      type="button"
-      className="settings-appearance interface-language"
-      aria-label={label}
-      title={label}
-      onClick={() => setLocale(next)}
-    >
-      <Languages size={18} aria-hidden="true" />
-      <span lang={next}>{next === "en" ? "English" : "简体中文"}</span>
-    </button>
   );
 }

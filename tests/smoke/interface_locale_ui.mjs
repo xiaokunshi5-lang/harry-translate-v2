@@ -18,6 +18,9 @@ export async function verifyInterfaceLayout(browser, baseUrl, outputDir) {
   const context = await browser.newContext({ locale: "en-US", viewport: { width: 1440, height: 900 } });
   context.setDefaultTimeout(6_000);
   try {
+    const openPreferences = (page, name = "Interface preferences") => page.getByRole("button", { name, exact: true }).click();
+    const choosePreference = (page, name) => page.getByRole("dialog").getByText(name, { exact: true }).click();
+    const closePreferences = (page) => page.keyboard.press("Escape");
     const settings = await context.newPage();
     await settings.goto(`${baseUrl}/settings?appearance=light&sidebarWidth=264`);
     await settings.getByRole("tab", { name: "Models & services" }).waitFor();
@@ -26,14 +29,18 @@ export async function verifyInterfaceLayout(browser, baseUrl, outputDir) {
     await monitor.goto(new URL(await monitorLink.getAttribute("href"), baseUrl).href);
     await monitor.getByRole("heading", { name: "Live interpretation" }).waitFor();
     const targetBefore = await monitor.getByRole("combobox", { name: "Switch target language" }).innerText();
-    await settings.getByRole("button", { name: "Switch interface language to Simplified Chinese" }).click();
+    await openPreferences(settings);
+    await choosePreference(settings, "简体中文");
+    await closePreferences(settings);
     await monitor.getByRole("heading", { name: "实时同传控制台" }).waitFor();
     const targetAfter = await monitor.getByRole("combobox", { name: "目标语言快速切换" }).innerText();
     assert.notEqual(targetBefore, targetAfter, "target language label should be localized");
     await settings.reload();
     await settings.getByRole("tab", { name: "字幕与外观" }).waitFor();
     assert.equal(await settings.locator("html").getAttribute("lang"), "zh-CN");
-    await settings.getByRole("button", { name: "切换到英文界面" }).click();
+    await openPreferences(settings, "界面偏好");
+    await choosePreference(settings, "English");
+    await closePreferences(settings);
     assert.equal(await settings.locator("html").getAttribute("lang"), "en");
     await settings.getByRole("tab", { name: "Captions & appearance" }).click();
     const preview = settings.getByRole("region", { name: "Live caption preview" });
@@ -91,8 +98,8 @@ export async function verifyInterfaceLayout(browser, baseUrl, outputDir) {
         `monitor overflow at ${width}×${height}`);
     }
 
-    await settings.screenshot({ path: path.join(outputDir, "settings-english-narrow.png"), fullPage: true });
-    await monitor.screenshot({ path: path.join(outputDir, "monitor-english-narrow.png"), fullPage: true });
+    await settings.screenshot({ path: path.join(outputDir, "settings-english-narrow.png"), timeout: 12000 });
+    await monitor.screenshot({ path: path.join(outputDir, "monitor-english-narrow.png"), timeout: 12000 });
     await settings.setViewportSize({ width: 1440, height: 900 });
     await settings.locator(".settings-scroll").evaluate((el) => { el.scrollTop = 0; });
     const sidebarDivider = settings.getByRole("separator", { name: "Resize the settings sidebar" });
@@ -142,47 +149,79 @@ export async function verifyInterfaceLayout(browser, baseUrl, outputDir) {
     await sidebarDivider.press("Enter");
     assert.equal(await ratio(sidebarDivider), 17);
     await settings.setViewportSize({ width: 1440, height: 900 });
-    await settings.getByRole("button", { name: "Dark mode" }).click();
+    await openPreferences(settings);
+    await choosePreference(settings, "Dark mode");
     assert.equal(await settings.locator(".settings-shell").getAttribute("data-appearance"), "dark");
+    await closePreferences(settings);
+    assert.equal(await settings.locator(".workspace-preferences-trigger").evaluate((el) => el === document.activeElement), true);
     await settings.screenshot({ path: path.join(outputDir, "settings-english-dark.png"), timeout: 15000 });
-    await settings.getByRole("button", { name: "Dark mode" }).click();
-    await settings.getByRole("button", { name: "Switch interface language to Simplified Chinese" }).click();
+    await openPreferences(settings);
+    await choosePreference(settings, "Light mode");
+    await choosePreference(settings, "简体中文");
+    await closePreferences(settings);
     await settings.getByRole("tab", { name: "字幕与外观" }).waitFor();
     await settings.screenshot({ path: path.join(outputDir, "settings-chinese-light.png"), timeout: 15000 });
-    const palette = [];
-    for (const appearance of ["light", "dark"]) {
-      await settings.goto(`${baseUrl}/settings?appearance=${appearance}`);
-      const primary = settings.locator(".settings-button--primary").first();
-      await primary.waitFor();
-      const colors = await settings.evaluate(() => {
-        const styles = (selector) => getComputedStyle(document.querySelector(selector));
-        const action = styles(".settings-button--primary");
-        const appearance = styles("#settings-appearance");
-        const selected = styles(".settings-nav button[data-state='active']");
-        const sidebar = styles(".settings-sidebar");
-        return {
-          primary: [action.color, action.backgroundColor],
-          appearance: [appearance.color, appearance.backgroundColor],
-          selected: [selected.color, selected.backgroundColor],
-          sidebar: sidebar.backgroundImage,
-          content: styles(".settings-shell").backgroundColor,
-          copy: styles(".settings-shell").color,
-        };
-      });
-      for (const element of ["primary", "appearance", "selected"]) {
-        assert.ok(contrast(...colors[element]) >= 4.5, `${appearance}: ${element} contrast`);
+
+    const palettes = [["lime", "青柠"], ["pine", "松绿"], ["graphite", "石墨"], ["ice", "冰蓝"], ["prism", "虹彩玻璃"]];
+    const paletteColors = new Map();
+    await settings.goto(`${baseUrl}/settings?appearance=light`);
+    await settings.locator(".settings-button--primary").first().waitFor();
+    await openPreferences(settings, "界面偏好");
+    for (const [appearance, label] of [["light", "浅色外观"], ["dark", "夜间模式"]]) {
+      await choosePreference(settings, label);
+      for (const [palette, name] of palettes) {
+        await choosePreference(settings, name);
+        assert.equal(await settings.locator(".settings-shell").getAttribute("data-theme"), palette);
+        const colors = await settings.evaluate(() => {
+          const styles = (selector) => getComputedStyle(document.querySelector(selector));
+          const action = styles(".settings-button--primary");
+          const trigger = styles(".workspace-preferences-trigger");
+          const selected = styles(".settings-nav button[data-state='active']");
+          const shell = styles(".settings-shell");
+          return {
+            primary: [action.color, action.backgroundColor],
+            trigger: [trigger.color, trigger.backgroundColor],
+            selected: [selected.color, selected.backgroundColor],
+            body: [shell.color, shell.backgroundColor],
+            detail: shell.getPropertyValue("--palette-detail").trim(),
+          };
+        });
+        for (const element of ["primary", "trigger", "selected", "body"]) {
+          // Convert CSS Color 4 output from color-mix() to RGB for the contrast helper.
+          const rgb = (value) => value.startsWith("color(srgb ")
+            ? `rgb(${value.slice(11, -1).split(" ").slice(0, 3).map((v) => Math.round(Number(v) * 255)).join(", ")})`
+            : value;
+          assert.ok(contrast(...colors[element].map(rgb)) >= 4.5, `${appearance}/${palette}: ${element} contrast ${colors[element]}`);
+        }
+        paletteColors.set(`${appearance}/${palette}`, colors);
       }
-      assert.ok(contrast(colors.copy, colors.content) >= 4.5, `${appearance}: body text contrast`);
-      if (appearance === "dark") {
-        assert.equal(colors.content, "rgb(20, 22, 18)");
-        assert.equal(colors.primary[1], "rgb(166, 231, 118)");
-      }
-      palette.push(colors);
-      await settings.screenshot({ path: path.join(outputDir, `settings-palette-${appearance}.png`) });
+      assert.equal(new Set(palettes.map(([palette]) => paletteColors.get(`${appearance}/${palette}`).primary[1])).size, palettes.length);
     }
-    assert.notEqual(palette[0].primary[1], palette[1].primary[1]);
-    assert.notEqual(palette[0].sidebar, palette[1].sidebar);
-    assert.notEqual(palette[0].content, palette[1].content);
+    assert.equal(paletteColors.get("dark/lime").body[1], "rgb(20, 22, 18)");
+    assert.equal(paletteColors.get("dark/lime").primary[1], "rgb(166, 231, 118)");
+
+    await settings.goto(`${baseUrl}/settings`);
+    await monitor.goto(`${baseUrl}/`);
+    await openPreferences(settings, "界面偏好");
+    await settings.setViewportSize({ width: 390, height: 580 });
+    await choosePreference(settings, "虹彩玻璃");
+    await choosePreference(settings, "跟随系统");
+    await settings.emulateMedia({ colorScheme: "dark" });
+    await settings.locator('.settings-shell[data-theme="prism"][data-appearance="dark"]').waitFor();
+    const dialog = settings.getByRole("dialog");
+    assert.equal(await dialog.getByRole("radio", { name: "虹彩玻璃" }).isChecked(), true);
+    const swatches = await dialog.locator(".workspace-preferences__sample").evaluateAll((samples) =>
+      samples.map((sample) => ({ theme: sample.dataset.themeSample, surface: getComputedStyle(sample).backgroundImage })),
+    );
+    assert.deepEqual(swatches.filter(({ surface }) => surface !== "none").map(({ theme }) => theme), ["prism"]);
+    assert.equal(await dialog.evaluate((el) => el.scrollWidth <= el.clientWidth && el.getBoundingClientRect().bottom <= innerHeight), true);
+    await closePreferences(settings);
+    await monitor.locator('.monitor-shell[data-theme="prism"]').waitFor();
+    await openPreferences(monitor, "界面偏好");
+    await choosePreference(monitor, "冰蓝");
+    await settings.locator('.settings-shell[data-theme="ice"]').waitFor();
+    await settings.reload();
+    await settings.locator('.settings-shell[data-theme="ice"][data-appearance="dark"]').waitFor();
   } finally {
     await context.close();
   }

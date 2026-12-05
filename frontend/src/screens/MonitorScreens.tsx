@@ -13,7 +13,7 @@ import {
   Settings2,
 } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { AppearanceButton, BrandMark, InterfaceLanguageButton, useWorkspaceAppearance } from "../components/WorkspaceChrome";
+import { BrandMark, WorkspacePreferences, useWorkspaceAppearance } from "../components/WorkspaceChrome";
 import { QuickTermBar } from "../components/glossary/QuickTermBar";
 import { SummaryWidget } from "../components/summary/SummaryWidget";
 import { LanguageStatusCapsule } from "../components/status/LanguageStatusCapsule";
@@ -333,10 +333,10 @@ function Frame({
 }) {
   const { t } = useLocale();
   const [quickOpen, setQuickOpen] = useState(false);
-  const { dark, appearance, toggleAppearance, workspaceHref } = theme;
+  const { appearance, workspaceHref } = theme;
 
   return (
-    <main className="monitor-shell" data-appearance={appearance}>
+    <main className="monitor-shell workspace-theme" data-appearance={appearance} data-theme={theme.theme}>
       <header className="monitor-topbar">
         <a href={workspaceHref("/")} className="monitor-brand">
           <BrandMark />
@@ -349,8 +349,7 @@ function Frame({
           onClick={() => setQuickOpen((value) => !value)}
         >
           <BookmarkPlus size={16} />{t("快捷词条")}</button>
-        <InterfaceLanguageButton />
-        <AppearanceButton id="monitor-appearance" dark={dark} onToggle={toggleAppearance} />
+        <WorkspacePreferences preferences={theme} />
         <a href={workspaceHref("/settings")} className="monitor-settings">
           <Settings2 size={17} />{t("设置")}</a>
       </header>

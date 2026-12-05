@@ -15,7 +15,7 @@ import {
 } from "lucide-react";
 import * as Tabs from "@radix-ui/react-tabs";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { AppearanceButton, BrandMark, InterfaceLanguageButton, useWorkspaceAppearance } from "../components/WorkspaceChrome";
+import { BrandMark, WorkspacePreferences, useWorkspaceAppearance } from "../components/WorkspaceChrome";
 import { AudioLanguagePanel } from "../components/settings/AudioLanguagePanel";
 import { Toggle } from "../components/settings/Controls";
 import { GeneralDiagnosticsPanel } from "../components/settings/GeneralDiagnosticsPanel";
@@ -147,7 +147,8 @@ function useCompactSettings() {
 
 export function SettingsView() {
   const { t } = useLocale();
-  const { dark, appearance, toggleAppearance, workspaceHref } = useWorkspaceAppearance();
+  const preferences = useWorkspaceAppearance();
+  const { appearance, theme, workspaceHref } = preferences;
   const sidebar = useSettingsSplit("sidebar");
   const preview = useSettingsSplit("preview");
   const [previewChoices, setPreviewChoices] = useState<Partial<Record<TabId, boolean>>>({});
@@ -277,7 +278,7 @@ export function SettingsView() {
 
   if (status === "loading" || status === "idle") {
     return (
-      <main className="settings-loading" data-appearance={appearance}>
+      <main className="settings-loading workspace-theme" data-appearance={appearance} data-theme={theme}>
         <LoaderCircle size={24} className="spin" />
         <span>{t("正在读取本地配置")}</span>
       </main>
@@ -286,7 +287,7 @@ export function SettingsView() {
 
   if (status === "error" || !draft) {
     return (
-      <main className="settings-loading" data-appearance={appearance}>
+      <main className="settings-loading workspace-theme" data-appearance={appearance} data-theme={theme}>
         <strong>{t("配置读取失败")}</strong>
         <span>{error || "request_failed"}</span>
         <button type="button" className="settings-button" onClick={() => void init()}>{t("重试")}</button>
@@ -515,8 +516,9 @@ export function SettingsView() {
       onValueChange={(value) => setActiveTab(value as TabId)}
     >
     <main
-      className="settings-shell"
+      className="settings-shell workspace-theme"
       data-appearance={appearance}
+      data-theme={theme}
       style={sidebar.style}
     >
       <aside className="settings-sidebar" id="settings-sidebar">
@@ -545,8 +547,7 @@ export function SettingsView() {
         </Tabs.List>
 
         <div className="settings-sidebar__preferences">
-          <InterfaceLanguageButton />
-          <AppearanceButton id="settings-appearance" dark={dark} onToggle={toggleAppearance} />
+          <WorkspacePreferences preferences={preferences} />
         </div>
         {nativeRuntime ? (
           <div className="settings-sidebar__footer settings-sidebar__footer--native">
