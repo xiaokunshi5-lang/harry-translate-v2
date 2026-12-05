@@ -23,6 +23,8 @@ notices used by the release are reproduced below.
 | `Tailwind CSS` | 3.4.19 | MIT | Frontend build styling |
 | `Vite` | 8.3.8 | MIT | Locked frontend build tool |
 | `lucide-react` | 1.31.0 | ISC | UI icons |
+| `@fontsource-variable/noto-sans-sc` | 5.3.1 | SIL OFL 1.1 | Locally bundled Noto Sans SC variable font. [Fontsource license](frontend/public/assets/licenses/noto-sans-sc-fontsource-OFL.txt), [upstream license](frontend/public/assets/licenses/noto-sans-sc-upstream-OFL.txt) |
+| `@radix-ui/react-select` / `@radix-ui/react-tabs` | 2.4.1 / 1.2.1 | MIT | Keyboard-accessible select and tab controls |
 | `PyInstaller` | 6.16.0 | GPL-2.0-or-later with bootloader exception | Build-only one-file sidecar packaging; no GPL runtime SDK is linked into application source |
 | `pyinstaller-hooks-contrib` | 2026.10 | GPL-2.0-or-later with exception | Build-only PyInstaller hooks |
 | `@tauri-apps/cli` | 2.9.4 | MIT OR Apache-2.0 | Build-only `.app`/`.dmg` packaging CLI fallback |

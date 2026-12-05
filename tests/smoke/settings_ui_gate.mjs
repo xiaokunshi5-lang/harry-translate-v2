@@ -111,17 +111,29 @@ try {
       if (!navLabels.some((label) => label.includes(expected))) {
         throw new Error(`${viewport.name}: missing settings tab ${expected}`);
       }
-      await page.getByRole("button", { name: new RegExp(expected) }).click();
+      await page.getByRole("tab", { name: expected, exact: true }).click();
       if ((await page.locator(".settings-panel").innerText()).trim().length === 0) {
         throw new Error(`${viewport.name}: empty settings tab ${expected}`);
       }
     }
 
-    await page.getByRole("button", { name: /声音与语言/ }).click();
-    await page.getByRole("combobox", { name: "源语言" }).selectOption("fr");
-    await page.getByRole("combobox", { name: "目标语言" }).selectOption("zh");
+    await page.getByRole("tab", { name: "模型与服务", exact: true }).click();
+    const syncInHeading = page.locator(".settings-section__heading .settings-sync__status");
+    if (!(await syncInHeading.isVisible()) || (await page.locator(".preview-stage").isVisible())) {
+      throw new Error(`${viewport.name}: settings heading or default preview disclosure regressed`);
+    }
+    await page.getByText("预览字幕", { exact: true }).click();
+    if (!(await page.locator(".preview-stage").isVisible())) {
+      throw new Error(`${viewport.name}: preview disclosure did not open`);
+    }
 
-    await page.getByRole("button", { name: /字幕与外观/ }).click();
+    await page.getByRole("tab", { name: "声音与语言", exact: true }).click();
+    await page.getByRole("combobox", { name: "源语言" }).click();
+    await page.getByRole("option", { name: "法语 · fr", exact: true }).click();
+    await page.getByRole("combobox", { name: "目标语言" }).click();
+    await page.getByRole("option", { name: "中文 · zh", exact: true }).click();
+
+    await page.getByRole("tab", { name: "字幕与外观", exact: true }).click();
     await page.getByRole("slider", { name: "原文字号" }).fill("28");
     await page.getByRole("slider", { name: "译文字号" }).fill("20");
     await page.getByRole("button", { name: "原文为主" }).click();
@@ -175,6 +187,17 @@ try {
 
     await page.goto(`${baseUrl}/`, { waitUntil: "networkidle" });
     await page.locator(".monitor-focus").waitFor();
+    const monitorTitle = page.getByRole("heading", { level: 1, name: "实时同传控制台" });
+    const toolbar = page.locator(".monitor-caption-frame__header");
+    if (!(await monitorTitle.isVisible()) ||
+        !(await toolbar.getByRole("combobox", { name: "目标语言快速切换" }).isVisible()) ||
+        !(await toolbar.getByRole("button", { name: "全屏", exact: true }).isVisible())) {
+      throw new Error(`${viewport.name}: title or presentation controls missing from stage toolbar`);
+    }
+    await page.getByText("连接详情", { exact: true }).click();
+    if (!(await page.locator(".monitor-connection-details__body").isVisible())) {
+      throw new Error(`${viewport.name}: connection diagnostics are unavailable`);
+    }
     const dashboardOverflow = await page.evaluate(
       () => document.documentElement.scrollWidth > window.innerWidth,
     );
