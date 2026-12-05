@@ -33,12 +33,14 @@ export function AudioLanguagePanel({
   health,
   onImmediate,
   onExternalSettings,
+  isWindows,
 }: {
   draft: UserSettings;
   catalog: ProviderCatalog | null;
   health: HealthResponse | null;
   onImmediate: (patch: Partial<UserSettings>, debounceMs?: number) => void;
   onExternalSettings: (settings: UserSettings) => void;
+  isWindows: boolean;
 }) {
   const provider =
     catalog?.providers[draft.active_provider] ||
@@ -57,6 +59,7 @@ export function AudioLanguagePanel({
   ];
   const targets = provider?.target_languages || sources.filter((item) => item !== "auto");
   const devices = health?.audio_devices || [];
+  const microphoneDevices = isWindows ? devices.filter((device) => !device.is_loopback) : devices;
   const [audioProbe, setAudioProbe] = useState<AudioInputProbe | null>(null);
   const [audioSwitchState, setAudioSwitchState] = useState<
     "idle" | "switching"
@@ -85,7 +88,9 @@ export function AudioLanguagePanel({
   const loopbackHint =
     audioFeedback?.hint ||
     audioProbe?.hint ||
-    "未检测到 BlackHole 2ch。安装后请在音频 MIDI 设置中创建多输出设备。";
+    (isWindows
+      ? "未检测到 WASAPI 回环。请在 Windows 声音设置中启用播放设备后重试。"
+      : "未检测到 BlackHole 2ch。安装后请在音频 MIDI 设置中创建多输出设备。");
 
   const changeAudioInput = async (mode: AudioInputMode) => {
     setAudioSwitchState("switching");
@@ -119,7 +124,9 @@ export function AudioLanguagePanel({
     <div className="settings-panel-stack">
       <SettingsSection
         title="声音输入"
-        description="选择麦克风或系统回环输入；缺少 BlackHole 2ch 时会安全回退麦克风。"
+        description={isWindows
+          ? "选择麦克风或默认播放设备的 WASAPI 回环。"
+          : "选择麦克风或系统回环输入；缺少 BlackHole 2ch 时会安全回退麦克风。"}
       >
         <SettingsField label="麦克风设备" help={health?.audio_backend || "音频后端尚未探测"}>
           <Select
@@ -132,8 +139,8 @@ export function AudioLanguagePanel({
               })
             }
           >
-            <option value="">系统默认设备</option>
-            {devices.map((device, index) => (
+            <option value="">{isWindows ? "自动选择" : "系统默认设备"}</option>
+            {microphoneDevices.map((device, index) => (
               <option key={`${device.name}-${device.index ?? index}`} value={device.name}>
                 {device.name}
                 {device.channels ? ` · ${device.channels} ch` : ""}
@@ -194,13 +201,21 @@ export function AudioLanguagePanel({
             <span>
               <strong>loopback_missing</strong>
               <small>{loopbackHint}</small>
-              <ol className="settings-notice-steps">
-                <li>安装 BlackHole 2ch（终端可执行：brew install blackhole-2ch）。</li>
-                <li>打开 macOS「音频 MIDI 设置」。</li>
-                <li>左下角点「+」创建「多输出设备」，勾选 BlackHole 2ch。</li>
-                <li>在系统声音输出中切换到该多输出设备。</li>
-                <li>返回本页重新探测。</li>
-              </ol>
+              {isWindows ? (
+                <ol className="settings-notice-steps">
+                  <li>打开 Windows「设置」→「系统」→「声音」。</li>
+                  <li>启用并选择要捕获的默认输出设备。</li>
+                  <li>返回本页重新探测。</li>
+                </ol>
+              ) : (
+                <ol className="settings-notice-steps">
+                  <li>安装 BlackHole 2ch（终端可执行：brew install blackhole-2ch）。</li>
+                  <li>打开 macOS「音频 MIDI 设置」。</li>
+                  <li>左下角点「+」创建「多输出设备」，勾选 BlackHole 2ch。</li>
+                  <li>在系统声音输出中切换到该多输出设备。</li>
+                  <li>返回本页重新探测。</li>
+                </ol>
+              )}
             </span>
           </div>
         ) : null}

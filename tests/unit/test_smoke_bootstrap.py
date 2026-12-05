@@ -5,6 +5,7 @@ import hashlib
 import json
 import platform
 import sys
+import tempfile
 import unittest
 from pathlib import Path
 
@@ -13,15 +14,18 @@ ROOT = Path(__file__).resolve().parents[2]
 
 
 class SmokeBootstrapTests(unittest.TestCase):
-    def test_python_and_platform_match_mac_project_contract(self) -> None:
-        self.assertGreaterEqual(sys.version_info, (3, 9))
-        self.assertEqual(platform.system(), "Darwin")
-        self.assertEqual(platform.machine(), "arm64")
+    def test_python_and_platform_are_supported_by_the_dual_platform_contract(self) -> None:
+        self.assertGreaterEqual(sys.version_info, (3, 12))
+        self.assertIn(platform.system(), {"Darwin", "Windows"})
 
     def test_project_declares_python_312_environment(self) -> None:
         pyproject = (ROOT / "pyproject.toml").read_text(encoding="utf-8")
         self.assertIn('requires-python = ">=3.12,<3.13"', pyproject)
-        self.assertTrue((ROOT / ".venv-v2" / "bin" / "python").is_file())
+        if platform.system() == "Windows":
+            python_path = ROOT / ".venv-v2" / "Scripts" / "python.exe"
+        else:
+            python_path = ROOT / ".venv-v2" / "bin" / "python"
+        self.assertTrue(python_path.is_file())
 
     def test_required_phase_zero_structure_exists(self) -> None:
         required = [
@@ -52,6 +56,38 @@ class SmokeBootstrapTests(unittest.TestCase):
             source = (ROOT / relative).read_text(encoding="utf-8")
             with self.subTest(path=relative):
                 compile(source, relative, "exec")
+
+    @unittest.skipUnless(sys.platform == "win32", "Windows DACL contract")
+    def test_frozen_runtime_bootstrap_creates_private_glossary(self) -> None:
+        from app.main import _bootstrap_runtime_assets
+        from app.secure_io import windows_private_acl
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            _bootstrap_runtime_assets(root)
+            config = root / "config" / "glossary.json"
+            self.assertTrue(windows_private_acl(config))
+            self.assertEqual(
+                json.loads(config.read_text(encoding="utf-8"))["_enabled_packs"],
+                ["00_base_emergency", "01_curated_everyday"],
+            )
+
+    @unittest.skipUnless(sys.platform == "win32", "Windows DACL contract")
+    def test_frozen_runtime_bootstrap_protects_legacy_glossary_in_place(self) -> None:
+        from app.main import _bootstrap_runtime_assets
+        from app.secure_io import windows_acl_snapshot, windows_private_acl
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            config = root / "config" / "glossary.json"
+            config.parent.mkdir()
+            original = b'{"terms_zh_to_en":{"fixture":"value"}}\n'
+            config.write_bytes(original)
+            self.assertFalse(windows_acl_snapshot(config).protected)
+            for _ in range(2):
+                _bootstrap_runtime_assets(root)
+                self.assertTrue(windows_private_acl(config))
+                self.assertEqual(config.read_bytes(), original)
 
     def test_standard_library_event_path_has_no_metering_fields(self) -> None:
         event = {

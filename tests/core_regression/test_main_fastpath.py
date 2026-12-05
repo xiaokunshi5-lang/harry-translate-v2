@@ -7,6 +7,7 @@ import queue
 import ssl
 import statistics
 import subprocess
+import sys
 import tempfile
 import threading
 import time
@@ -520,10 +521,12 @@ class StaticSafetyTests(unittest.TestCase):
         self.assertEqual(application.state.session_manager.total_active_clients(), 0)
 
     def test_v1_key_switcher_still_imports_without_certifi(self) -> None:
-        v1_python = ROOT / ".venv" / "bin" / "python"
-        self.assertTrue(v1_python.is_file())
         result = subprocess.run(
-            [str(v1_python), "-c", "import switch_key"],
+            [
+                sys.executable, "-E", "-S", "-c",
+                "import importlib.util; assert importlib.util.find_spec('certifi') is None; "
+                "import switch_key; assert callable(switch_key.get_env_value)",
+            ],
             cwd=ROOT / "legacy" / "v1",
             capture_output=True,
             text=True,

@@ -18,8 +18,16 @@ env:
   UV_PROJECT_ENVIRONMENT: ".venv-v2"
 
 jobs:
+  validate:
+    name: Validate the release source tree
+    uses: ./.github/workflows/ci.yml
+    with:
+      release_validation: true
+
   build-windows:
     name: Build Windows assets
+    env:
+      RUSTUP_TOOLCHAIN: stable-x86_64-pc-windows-msvc
     runs-on: windows-2022
     timeout-minutes: 60
     steps:
@@ -55,6 +63,7 @@ jobs:
         run: |
           $env:PYTHONUTF8 = "1"
           powershell -NoProfile -ExecutionPolicy Bypass -File scripts/windows/package-windows.ps1
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           powershell -NoProfile -ExecutionPolicy Bypass -File scripts/windows/package-windows-portable.ps1
       - name: Collect Windows release assets
         shell: pwsh
@@ -104,7 +113,8 @@ jobs:
     needs:
       - build-windows
       - build-macos-asset
-    if: github.ref == 'refs/tags/v2.0-dual-platform-ready' && needs.build-windows.result == 'success' && needs.build-macos-asset.result == 'success'
+      - validate
+    if: github.ref == 'refs/tags/v2.0-dual-platform-ready' && needs.build-windows.result == 'success' && needs.build-macos-asset.result == 'success' && needs.validate.result == 'success'
     permissions:
       contents: write
     steps:

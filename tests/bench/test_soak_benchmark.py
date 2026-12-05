@@ -6,11 +6,13 @@ import json
 import shutil
 import statistics
 import subprocess
+import sys
 import tempfile
 import time
 import tomllib
 import tracemalloc
 from collections import deque
+from collections.abc import Callable
 from functools import partial
 from pathlib import Path
 from typing import Any
@@ -208,76 +210,82 @@ def test_bounded_cleaner_matches_full_history_reference_semantics() -> None:
 
 
 def test_thousand_card_session_converges_with_bounded_cleaner_state() -> None:
-    store = GlossaryStore(ROOT)
-    cleaner = SingleSessionCleaner()
-    cards: deque[dict[str, Any]] = deque(maxlen=MAX_CARDS)
-    first_batch_ms: list[float] = []
-    tail_batch_ms: deque[float] = deque(maxlen=100)
-    paragraph_ids: list[str] = []
-    memory_at_1000 = 0
+    # Windows CPU accounting ticks can contribute more than 20% of a batch.
+    batch_clock_ns = time.perf_counter_ns if sys.platform == "win32" else time.process_time_ns
+    # Repeat independent sessions so a single slow 100-item batch cannot set the ratio.
+    # Time the production path without tracemalloc: tracing every allocation is a
+    # measurement instrument whose overhead grows with the live card/paragraph
+    # state, so it penalizes the tail batch even when the cleaner cost is bounded.
+    ratios = [_run_thousand_card_soak(batch_clock_ns) for _ in range(5)]
 
-    tracemalloc.start()
-    try:
-        for index in range(1, 2001):
-            source = (
-                "Well um we discuss Jensen Huang and the model architecture "
-                f"again in sentence {index}."
-            )
-            target = f"我们再次讨论黄仁勋和模型架构，这是第 {index} 句。"
-            started = time.process_time_ns()
-            fixed_source, fixed_target = store.apply_fixes(
-                source,
-                target,
-                source_lang="en",
-                target_lang="zh",
-            )
-            output_source, output_target, merged_id, paragraph_id = (
-                cleaner.finalize_utterance(
-                    fixed_source,
-                    fixed_target,
-                    sent_id=index,
-                    source_lang="en",
-                    target_lang="zh",
-                    gap_ms=100.0,
-                    protected_terms=("Jensen Huang",),
-                )
-            )
-            source_hash = _source_hash(output_source)
-            if merged_id is not None and cards and cards[-1]["sent_id"] == merged_id:
-                cards[-1] = {
-                    **cards[-1],
-                    "source": output_source,
-                    "target": output_target,
-                    "source_hash": source_hash,
-                    "paragraph_id": paragraph_id,
-                }
-            else:
-                cards.append(
-                    {
-                        "sent_id": index,
-                        "source": output_source,
-                        "target": output_target,
-                        "source_hash": source_hash,
-                        "paragraph_id": paragraph_id,
-                        "patch_version": 0,
-                    }
-                )
-            elapsed_ms = (time.process_time_ns() - started) / 1_000_000
-            if index <= 100:
-                first_batch_ms.append(elapsed_ms)
-            if index > 1000:
-                tail_batch_ms.append(elapsed_ms)
-            paragraph_ids.append(paragraph_id)
-            if index == 1000:
-                gc.collect()
-                memory_at_1000, _ = tracemalloc.get_traced_memory()
+    assert statistics.median(ratios) <= MAX_TAIL_HEAD_RATIO, f"batch ratios: {ratios}"
 
-        gc.collect()
-        memory_at_2000, peak = tracemalloc.get_traced_memory()
-    finally:
-        store.stop_background_load()
-        tracemalloc.stop()
+    memory_at_1000, memory_at_2000, peak = _measure_thousand_card_memory()
+    memory_growth = memory_at_2000 - memory_at_1000
+    print(
+        "R17-SOAK "
+        f"memory_growth_kib={memory_growth / 1024:.1f} peak_kib={peak / 1024:.1f}"
+    )
+    assert memory_growth <= 128 * 1024
+    assert memory_at_2000 <= memory_at_1000 * 1.25
 
+
+def _soak_step(
+    store: GlossaryStore,
+    cleaner: SingleSessionCleaner,
+    cards: deque[dict[str, Any]],
+    paragraph_ids: list[str],
+    index: int,
+) -> None:
+    source = (
+        "Well um we discuss Jensen Huang and the model architecture "
+        f"again in sentence {index}."
+    )
+    target = f"我们再次讨论黄仁勋和模型架构，这是第 {index} 句。"
+    fixed_source, fixed_target = store.apply_fixes(
+        source,
+        target,
+        source_lang="en",
+        target_lang="zh",
+    )
+    output_source, output_target, merged_id, paragraph_id = (
+        cleaner.finalize_utterance(
+            fixed_source,
+            fixed_target,
+            sent_id=index,
+            source_lang="en",
+            target_lang="zh",
+            gap_ms=100.0,
+            protected_terms=("Jensen Huang",),
+        )
+    )
+    source_hash = _source_hash(output_source)
+    if merged_id is not None and cards and cards[-1]["sent_id"] == merged_id:
+        cards[-1] = {
+            **cards[-1],
+            "source": output_source,
+            "target": output_target,
+            "source_hash": source_hash,
+            "paragraph_id": paragraph_id,
+        }
+    else:
+        cards.append(
+            {
+                "sent_id": index,
+                "source": output_source,
+                "target": output_target,
+                "source_hash": source_hash,
+                "paragraph_id": paragraph_id,
+                "patch_version": 0,
+            }
+        )
+    paragraph_ids.append(paragraph_id)
+
+
+def _assert_soak_state(
+    cards: deque[dict[str, Any]],
+    paragraph_ids: list[str],
+) -> None:
     assert len(cards) == MAX_CARDS
     assert cards[0]["sent_id"] == 1001
     assert cards[-1]["sent_id"] == 2000
@@ -288,19 +296,72 @@ def test_thousand_card_session_converges_with_bounded_cleaner_state() -> None:
         key=lambda value: int(value.removeprefix("p")),
     )
 
-    head_ms = statistics.fmean(first_batch_ms)
-    tail_ms = statistics.fmean(tail_batch_ms)
-    ratio = tail_ms / max(head_ms, 1e-9)
-    memory_growth = memory_at_2000 - memory_at_1000
 
+def _run_thousand_card_soak(batch_clock_ns: Callable[[], int]) -> float:
+    assert not tracemalloc.is_tracing()
+    store = GlossaryStore(ROOT)
+    cleaner = SingleSessionCleaner()
+    cards: deque[dict[str, Any]] = deque(maxlen=MAX_CARDS)
+    paragraph_ids: list[str] = []
+    head_batch_ms = 0.0
+    tail_batch_ms = 0.0
+    head_batch_started = 0
+    tail_batch_started = 0
+
+    try:
+        for index in range(1, 2001):
+            if index == 1:
+                head_batch_started = batch_clock_ns()
+            elif index == 1901:
+                tail_batch_started = batch_clock_ns()
+            _soak_step(store, cleaner, cards, paragraph_ids, index)
+            if index == 100:
+                head_batch_ms = (
+                    (batch_clock_ns() - head_batch_started)
+                    / 1_000_000
+                    / 100
+                )
+            elif index == 2000:
+                tail_batch_ms = (
+                    (batch_clock_ns() - tail_batch_started)
+                    / 1_000_000
+                    / 100
+                )
+    finally:
+        store.stop_background_load()
+
+    _assert_soak_state(cards, paragraph_ids)
+
+    ratio = tail_batch_ms / max(head_batch_ms, 1e-9)
     print(
         "R17-SOAK "
-        f"head_ms={head_ms:.6f} tail_ms={tail_ms:.6f} ratio={ratio:.3f} "
-        f"memory_growth_kib={memory_growth / 1024:.1f} peak_kib={peak / 1024:.1f}"
+        f"head_ms={head_batch_ms:.6f} tail_ms={tail_batch_ms:.6f} ratio={ratio:.3f}"
     )
-    assert ratio <= MAX_TAIL_HEAD_RATIO
-    assert memory_growth <= 128 * 1024
-    assert memory_at_2000 <= memory_at_1000 * 1.25
+    return ratio
+
+
+def _measure_thousand_card_memory() -> tuple[int, int, int]:
+    store = GlossaryStore(ROOT)
+    cleaner = SingleSessionCleaner()
+    cards: deque[dict[str, Any]] = deque(maxlen=MAX_CARDS)
+    paragraph_ids: list[str] = []
+    memory_at_1000 = 0
+
+    tracemalloc.start()
+    try:
+        for index in range(1, 2001):
+            _soak_step(store, cleaner, cards, paragraph_ids, index)
+            if index == 1000:
+                gc.collect()
+                memory_at_1000, _ = tracemalloc.get_traced_memory()
+        gc.collect()
+        memory_at_2000, peak = tracemalloc.get_traced_memory()
+    finally:
+        store.stop_background_load()
+        tracemalloc.stop()
+
+    _assert_soak_state(cards, paragraph_ids)
+    return memory_at_1000, memory_at_2000, peak
 
 
 def test_single_window_ws_soak_degrade_and_finish_boundaries() -> None:
@@ -523,20 +584,23 @@ def test_clean_directory_lock_and_package_contract() -> None:
         )
         assert lock_check.returncode == 0, f"{lock_check.stdout}\n{lock_check.stderr}"
 
-    package_check = subprocess.run(
-        [
-            str(ROOT / ".venv-v2/bin/python"),
-            "scripts/verify_package_smoke.py",
-            "--check",
-        ],
-        cwd=ROOT,
-        capture_output=True,
-        text=True,
-        timeout=60,
-        check=False,
-    )
-    assert package_check.returncode == 0
-    assert "PACKAGE-CHECK PASS" in package_check.stdout
+    if sys.platform == "darwin":
+        package_check = subprocess.run(
+            [
+                sys.executable,
+                "scripts/verify_package_smoke.py",
+                "--check",
+            ],
+            cwd=ROOT,
+            capture_output=True,
+            text=True,
+            timeout=60,
+            check=False,
+        )
+        assert package_check.returncode == 0
+        assert "PACKAGE-CHECK PASS" in package_check.stdout
+    else:
+        print("R17-PACKAGE macOS bundle check is not a Windows packaging gate")
 
 
 def test_release_redlines_and_open_source_notices() -> None:

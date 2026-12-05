@@ -19,6 +19,8 @@ ROOT = Path(__file__).resolve().parents[2]
 HEX_TOKEN = re.compile(r"\b[0-9a-f]{7,40}\b")
 # Public upstream pin (Mimi) that may legitimately appear on a new line.
 PUBLIC_HASH_ALLOWLIST = {"bce7164"}
+# Public Common Controls v6 assembly identity used by Windows, scoped to its manifest.
+COMMON_CONTROLS_PUBLIC_KEY_TOKEN = "6595b64144ccf1df"
 PRIVATE_TAG = re.compile(
     r"(?:post-fix-OVERLAY-RESIZE|post-fix-R18|post-fix-R155S|"
     r"checkpoint-r18|checkpoint-r155|checkpoint-r16|"
@@ -42,9 +44,7 @@ def git_diff(range_spec: str) -> str:
     result = subprocess.run(
         ["git", "diff", "--unified=0", "--no-color", range_spec],
         cwd=ROOT,
-        text=True,
         encoding="utf-8",
-        errors="replace",
         capture_output=True,
         check=False,
     )
@@ -74,6 +74,33 @@ def known_hex_tokens(base: str) -> set[str]:
     return {line.strip() for line in result.stdout.splitlines() if line.strip()}
 
 
+def reachable_commit_hashes() -> set[str]:
+    """Return commits already present in the candidate's public history."""
+
+    result = subprocess.run(
+        ["git", "rev-list", "HEAD"],
+        cwd=ROOT,
+        text=True,
+        capture_output=True,
+        check=False,
+    )
+    if result.returncode != 0:
+        return set()
+    return {line.strip() for line in result.stdout.splitlines() if line.strip()}
+
+
+def is_reachable_commit_token(token: str, reachable_hashes: set[str]) -> bool:
+    return any(commit.startswith(token) for commit in reachable_hashes)
+
+
+def remove_manifest_public_token(path: str, added: str) -> str:
+    if path == "src-tauri/windows.manifest":
+        attribute = f'publicKeyToken="{COMMON_CONTROLS_PUBLIC_KEY_TOKEN}"'
+        if added.strip() == attribute:
+            return ""
+    return added
+
+
 def scan(range_spec: str) -> list[str]:
     findings: list[str] = []
     current_file = ""
@@ -81,6 +108,7 @@ def scan(range_spec: str) -> list[str]:
     if set(base) == {"0"}:
         base = "HEAD~1"
     known = known_hex_tokens(base)
+    reachable = reachable_commit_hashes()
     for line in git_diff(range_spec).splitlines():
         if line.startswith("+++ b/"):
             current_file = line[6:]
@@ -90,11 +118,15 @@ def scan(range_spec: str) -> list[str]:
         added = line[1:]
         if current_file in DETECTION_PATTERN_FILES:
             continue
-        for token in HEX_TOKEN.findall(added):
+        for token in HEX_TOKEN.findall(remove_manifest_public_token(current_file, added)):
             if not token.strip("0"):
                 # GitHub uses an all-zero SHA in first-push event payloads.
                 continue
-            if token not in known and token not in PUBLIC_HASH_ALLOWLIST:
+            if (
+                token not in known
+                and token not in PUBLIC_HASH_ALLOWLIST
+                and not is_reachable_commit_token(token, reachable)
+            ):
                 findings.append(
                     f"{current_file}: new short hex token (possible private commit hash): {token}"
                 )

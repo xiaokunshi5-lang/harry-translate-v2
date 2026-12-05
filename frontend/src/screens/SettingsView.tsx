@@ -471,6 +471,8 @@ export function SettingsView() {
     }
   };
 
+  const isWindows = health?.audio_backend === "wasapi" || /\bWindows\b/i.test(navigator.userAgent);
+
   return (
     <main className="settings-shell">
       <aside className="settings-sidebar">
@@ -535,7 +537,7 @@ export function SettingsView() {
               ) : null}
             </div>
           ) : null}
-          <small>Apple Silicon · macOS</small>
+          <small>{isWindows ? "Windows" : "Apple Silicon · macOS"}</small>
         </div>
       </aside>
 
@@ -645,6 +647,7 @@ export function SettingsView() {
                 health={health}
                 onImmediate={applyImmediate}
                 onExternalSettings={syncExternalSettings}
+                isWindows={isWindows}
               />
             ) : null}
             {activeTab === "subtitles" ? (

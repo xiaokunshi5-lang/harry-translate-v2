@@ -14,6 +14,7 @@ from pathlib import Path
 from typing import Any
 
 from app.glossary.engine import GlossaryEngine, normalize_bucket_and_lang
+from app.secure_io import assert_safe_parent_path, assert_safe_regular_target, secure_file
 
 CATEGORIES = (
     "asr_fixes",
@@ -124,9 +125,16 @@ class GlossaryStore:
         self.init_ms = 0.0
 
         started = time.perf_counter()
-        self._load_permanent()
-        self._load_packs(CURATED_PACK_IDS)
-        self._enabled_packs = self._read_enabled_packs()
+        try:
+            config = self._read_json(self._config_path)
+        except Exception as error:
+            self._record_error("config/glossary.json", error)
+            self._record_error("glossary_config", error)
+            config = {}
+        self._load_permanent(config)
+        pack_paths = sorted(self._bank_dir.glob("*.json"))
+        self._load_packs(CURATED_PACK_IDS, pack_paths)
+        self._enabled_packs = self._configured_packs(config, pack_paths)
         self._rebuild_static_cache()
         self._rebuild_static_engine()
         self._rebuild_dynamic_engine()
@@ -167,17 +175,13 @@ class GlossaryStore:
         _ = timeout
         return self.loading_stage == "all_packs_ready"
 
-    def _read_enabled_packs(self) -> set[str]:
-        pack_ids = {path.stem for path in self._bank_dir.glob("*.json")}
-        try:
-            data = self._read_json(self._config_path)
-            configured = data.get("_enabled_packs")
-            if isinstance(configured, list):
-                configured_ids = {str(item) for item in configured}
-                return pack_ids.intersection(configured_ids)
-        except Exception as error:
-            self._record_error("glossary_config", error)
-        return set(pack_ids)
+    @staticmethod
+    def _configured_packs(config: dict[str, Any], pack_paths: list[Path]) -> set[str]:
+        pack_ids = {path.stem for path in pack_paths}
+        configured = config.get("_enabled_packs")
+        if isinstance(configured, list):
+            pack_ids.intersection_update(str(item) for item in configured)
+        return pack_ids
 
     @staticmethod
     def _read_json(path: Path) -> dict[str, Any]:
@@ -207,13 +211,7 @@ class GlossaryStore:
         with self._lock:
             self._errors.append(f"{pack_id}: {type(error).__name__}")
 
-    def _load_permanent(self) -> None:
-        try:
-            data = self._read_json(self._config_path)
-        except Exception as error:
-            self._record_error("config/glossary.json", error)
-            return
-
+    def _load_permanent(self, data: dict[str, Any]) -> None:
         # 1. Flat ASR fixes (default zh, or nested dict[lang, dict])
         raw_asr = data.get("asr_fixes", {})
         if isinstance(raw_asr, dict):
@@ -315,9 +313,9 @@ class GlossaryStore:
                         lang_key=str(lang_key),
                     )
 
-    def _load_packs(self, pack_ids: Iterable[str]) -> None:
+    def _load_packs(self, pack_ids: Iterable[str], pack_paths: list[Path]) -> None:
         allowed_pack_ids = set(pack_ids)
-        for path in sorted(self._bank_dir.glob("*.json")):
+        for path in pack_paths:
             if path.stem not in allowed_pack_ids:
                 continue
             try:
@@ -342,8 +340,8 @@ class GlossaryStore:
                 priority = 2 if path.stem in CURATED_PACK_IDS else 3
                 scope = "base" if path.stem == "00_base_emergency" else "bank"
                 for category in CATEGORIES:
+                    bucket, lang_key, legacy_cat = normalize_bucket_and_lang(category)
                     for source, target in data.get(category, {}).items():
-                        bucket, lang_key, legacy_cat = normalize_bucket_and_lang(category)
                         self._add_raw_entry(
                             {"source": source, "target": target},
                             legacy_cat,
@@ -819,11 +817,29 @@ class GlossaryStore:
         self._persist_to_disk_locked(data)
 
     def _persist_to_disk_locked(self, data: dict[str, Any]) -> None:
-        self._config_path.parent.mkdir(parents=True, exist_ok=True)
         lock_path = self._config_path.with_name(f"{self._config_path.name}.lock")
+        if os.name == "nt":
+            # Validate before mkdir/open so a junction or reparse point cannot
+            # redirect the lock handle.  POSIX keeps its original flow.
+            assert_safe_parent_path(lock_path)
+            assert_safe_regular_target(lock_path)
+        self._config_path.parent.mkdir(parents=True, exist_ok=True)
+        template: Path | None = None
+        if os.name == "nt":
+            assert_safe_parent_path(lock_path)
+            assert_safe_regular_target(lock_path)
+            # Tighten the existing glossary before replacing it.  secure_file
+            # preserves an explicit historical SYSTEM ACE from the target.
+            if self._config_path.is_file():
+                secure_file(self._config_path, 0o600)
+                template = self._config_path
         lock_fd = os.open(lock_path, os.O_CREAT | os.O_RDWR, 0o600)
         temp_name = ""
         try:
+            if os.name == "nt":
+                # ``0o600`` is advisory on POSIX but a no-op for Windows DACLs.
+                # Apply the shared private-file contract to the no-data mutex.
+                secure_file(lock_path, 0o600)
             if os.fstat(lock_fd).st_size == 0:
                 os.write(lock_fd, b"\0")
             _acquire_file_lock(lock_fd)
@@ -838,6 +854,10 @@ class GlossaryStore:
                     delete=False,
                 ) as handle:
                     temp_name = handle.name
+                    if os.name == "nt":
+                        # Secure the inherited, empty temp file before writing
+                        # user-defined glossary content.
+                        secure_file(temp_name, 0o600, acl_template=template)
                     json.dump(data, handle, ensure_ascii=False, indent=2)
                     handle.write("\n")
                     handle.flush()

@@ -1,7 +1,7 @@
 # Third-Party Notices
 
 This file records the third-party packages and reused source distributions
-currently used by the Apple Silicon Mac build. MIT and Apache-2.0 source
+used by the Apple Silicon Mac and Windows x64 builds. MIT and Apache-2.0 source
 notices used by the release are reproduced below.
 
 ## Runtime Dependencies
@@ -10,6 +10,7 @@ notices used by the release are reproduced below.
 | :--- | :--- | :--- | :--- |
 | `sounddevice` | 0.5.6 | MIT | Lazy PortAudio-backed capture |
 | `PortAudio` bundled by `sounddevice` wheel | 0.5.6 wheel payload | MIT-style | Native audio I/O library |
+| `PyAudioWPatch` | 0.2.12.9 | Apache-2.0 | Windows WASAPI input and loopback, including the patched PortAudio extension |
 | `certifi` | 2026.11.20 | MPL-2.0 | CA certificate bundle |
 | `FastAPI` | 0.165.0 | MIT | Local HTTP/WebSocket sidecar |
 | `Pydantic` | 2.14.4 | MIT | Configuration models |
@@ -67,6 +68,12 @@ AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
 LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
+
+## PyAudioWPatch
+
+Copyright (c) 2022 S0D3S. The Windows Sidecar bundles the locked PyAudioWPatch
+wheel and its upstream Apache-2.0 license notice. The native extension
+includes the patched PortAudio implementation.
 
 ## PortAudio
 

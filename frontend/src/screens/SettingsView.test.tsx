@@ -603,6 +603,19 @@ describe("SettingsView authoritative realtime switch", () => {
     expect(window.location.href).toBe(initialUrl);
   });
 
+  it("shows the Windows platform label in the native settings footer", async () => {
+    const userAgent = vi.spyOn(window.navigator, "userAgent", "get").mockReturnValue("Mozilla/5.0 (Windows NT 10.0; Win64; x64)");
+    try {
+      installFetch({});
+      installNativeRuntime();
+      const rendered = await renderSettings();
+      expect(rendered.textContent).toContain("Windows");
+      expect(rendered.textContent).not.toContain("Apple Silicon · macOS");
+    } finally {
+      userAgent.mockRestore();
+    }
+  });
+
   it("routes the native exit button through the controlled quit command", async () => {
     installFetch({});
     const invoke = installNativeRuntime();

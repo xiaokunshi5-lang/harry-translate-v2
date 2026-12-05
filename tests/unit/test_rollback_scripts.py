@@ -1,10 +1,13 @@
 from __future__ import annotations
 
+import os
 import shutil
 import subprocess
 import tempfile
 import unittest
 from pathlib import Path
+
+from tests.shell_support import bash_executable
 
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -24,7 +27,16 @@ class RollbackScriptTests(unittest.TestCase):
             encoding="utf-8",
         )
         (self.repo / "tracked.txt").write_text("C1\n", encoding="utf-8")
-        self.git("add", ".gitignore", "tracked.txt")
+        tracked_protected = {
+            ".agents/tracked.txt": "agent-c1\n",
+            "scripts/tracked.txt": "script-c1\n",
+            "glossary_bank/tracked.json": "{\"version\": 1}\n",
+        }
+        for relative, content in tracked_protected.items():
+            path = self.repo / relative
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text(content, encoding="utf-8")
+        self.git("add", ".gitignore", "tracked.txt", *tracked_protected)
         self.git("commit", "-q", "-m", "C1")
         self.git("tag", "c1")
         (self.repo / "tracked.txt").write_text("C2\n", encoding="utf-8")
@@ -44,10 +56,13 @@ class RollbackScriptTests(unittest.TestCase):
         return result.stdout.strip()
 
     def rollback(self, *args: str) -> subprocess.CompletedProcess[str]:
+        command = [str(ROLLBACK), *args]
+        if os.name == "nt":
+            command = [bash_executable(), ROLLBACK.as_posix(), *args]
         return subprocess.run(
-            [str(ROLLBACK), *args],
+            command,
             cwd=self.repo,
-            text=True,
+            encoding="utf-8",
             capture_output=True,
             check=False,
         )
@@ -67,6 +82,9 @@ class RollbackScriptTests(unittest.TestCase):
             "logs/runtime.log": "log\n",
             "node_modules/keep.js": "node\n",
             "src-tauri/target/keep.bin": "target\n",
+            ".agents/tracked.txt": "agent-dirty\n",
+            "scripts/tracked.txt": "script-dirty\n",
+            "glossary_bank/tracked.json": "{\"version\": 2}\n",
         }
         for relative, content in protected.items():
             path = self.repo / relative
@@ -86,6 +104,9 @@ class RollbackScriptTests(unittest.TestCase):
             "logs/runtime.log": "log\n",
             "node_modules/keep.js": "node\n",
             "src-tauri/target/keep.bin": "target\n",
+            ".agents/tracked.txt": "agent-dirty\n",
+            "scripts/tracked.txt": "script-dirty\n",
+            "glossary_bank/tracked.json": "{\"version\": 2}\n",
         }
         for relative, content in expected.items():
             with self.subTest(path=relative):

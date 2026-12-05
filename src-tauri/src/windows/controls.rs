@@ -5,9 +5,11 @@ use crate::sidecar::{PythonSidecarManager, SidecarEndpoint};
 use crate::windows::macos_drag::start_native_drag;
 use crate::windows::macos_pointer::{apply_ignore_cursor_events, PointerPassThroughState};
 use crate::windows::native::{
-    configure_macos_overlay_window, hide_macos_panel, native_panel_diagnostics, show_macos_panel,
-    NativePanelDiagnostics, NativePanelKind,
+    configure_macos_overlay_window, native_panel_diagnostics, NativePanelDiagnostics,
+    NativePanelKind,
 };
+#[cfg(not(windows))]
+use crate::windows::native::{hide_macos_panel, show_macos_panel};
 use crate::windows::overlay::{
     persist_hud_geometry, OverlayDisplayMode, OverlayMode, OverlaySnapshot, OverlayState,
     PRIMARY_OVERLAY_LABEL,
@@ -119,6 +121,13 @@ fn handle_control_connection(
     app: &tauri::AppHandle,
     visible: Arc<AtomicBool>,
 ) {
+    // Winsock inherits nonblocking mode from the listener. Restore blocking
+    // I/O on the accepted stream so the existing timeouts govern reads.
+    #[cfg(windows)]
+    if let Err(error) = stream.set_nonblocking(false) {
+        tracing::warn!("failed to configure overlay control connection: {error}");
+        return;
+    }
     let _ = stream.set_read_timeout(Some(Duration::from_millis(500)));
     let _ = stream.set_write_timeout(Some(Duration::from_millis(500)));
     let mut buffer = [0_u8; 4096];
@@ -216,6 +225,9 @@ pub(crate) fn show_primary_overlay_window(app: &tauri::AppHandle) -> Result<(), 
         .get_webview_window(PRIMARY_OVERLAY_LABEL)
         .ok_or_else(|| "overlay_window_missing".to_string())?;
     configure_macos_overlay_window(&window, NativePanelKind::Overlay)?;
+    #[cfg(windows)]
+    super::win32_presentation::set_overlay_visible(&window, true)?;
+    #[cfg(not(windows))]
     show_macos_panel(app, PRIMARY_OVERLAY_LABEL)?;
     if let Some(server) = app.try_state::<OverlayControlServer>() {
         server.set_visible(true);
@@ -224,6 +236,14 @@ pub(crate) fn show_primary_overlay_window(app: &tauri::AppHandle) -> Result<(), 
 }
 
 pub(crate) fn hide_primary_overlay(app: &tauri::AppHandle) -> Result<(), String> {
+    #[cfg(windows)]
+    {
+        let window = app
+            .get_webview_window(PRIMARY_OVERLAY_LABEL)
+            .ok_or_else(|| "overlay_window_missing".to_string())?;
+        super::win32_presentation::set_overlay_visible(&window, false)?;
+    }
+    #[cfg(not(windows))]
     hide_macos_panel(app, PRIMARY_OVERLAY_LABEL)?;
     if let Some(server) = app.try_state::<OverlayControlServer>() {
         server.set_visible(false);

@@ -1,10 +1,11 @@
 from __future__ import annotations
 
 import os
-import shutil
 import subprocess
 import unittest
 from pathlib import Path
+
+from tests.shell_support import bash_executable
 
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -81,27 +82,52 @@ class RepositoryBootstrapLayoutTests(unittest.TestCase):
                 self.assertIn(pattern, ignore)
 
         self.assertIn("*.command text eol=lf", attributes)
-        self.assertIn("*.ps1 text eol=lf", attributes)
+        self.assertIn("*.ps1 text eol=crlf", attributes)
+        self.assertIn("*.cmd text eol=crlf", attributes)
         self.assertIn("*.bat text eol=crlf", attributes)
         self.assertIn("*.py text eol=lf", attributes)
 
     def test_shell_scripts_parse(self) -> None:
-        bash = shutil.which("bash")
-        if os.name == "nt" and bash and "WindowsApps" in Path(bash).parts:
-            candidate = Path(os.environ.get("ProgramFiles", "C:/Program Files")) / "Git/bin/bash.exe"
-            bash = str(candidate) if candidate.is_file() else None
-        if bash is None:
-            self.skipTest("a POSIX Bash runtime is not available")
         scripts = sorted((ROOT / "scripts").glob("*.sh"))
         scripts.extend([ROOT / "start.sh", ROOT / "启动同传系统.command"])
-        result = subprocess.run(
-            [bash, "-n", *map(str, scripts)],
-            cwd=ROOT,
-            encoding="utf-8",
-            errors="replace",
-            capture_output=True,
-        )
-        self.assertEqual(result.returncode, 0, result.stderr)
+        bash = bash_executable()
+
+        for script in scripts:
+            with self.subTest(script=script.name):
+                result = subprocess.run(
+                    [bash, "-n", script.relative_to(ROOT).as_posix()],
+                    cwd=ROOT,
+                    encoding="utf-8",
+                    errors="replace",
+                    capture_output=True,
+                )
+                self.assertEqual(result.returncode, 0, result.stderr)
+
+    def test_windows_rollback_entrypoints_exist(self) -> None:
+        for relative in ["scripts/rollback.ps1", "scripts/rollback.bat"]:
+            with self.subTest(path=relative):
+                self.assertTrue((ROOT / relative).is_file())
+
+    def test_manual_ci_tests_mac_arm64_without_requiring_windows_packaging(self) -> None:
+        workflow = (ROOT / ".github/workflows/ci.yml").read_text(encoding="utf-8")
+        dispatch = workflow.split("  workflow_dispatch:\n", 1)[1].split("\npermissions:", 1)[0]
+        self.assertIn("windows_package:", dispatch)
+        self.assertIn("type: boolean", dispatch)
+        self.assertIn("default: false", dispatch)
+        mac_job = workflow.split("  python-macos:\n", 1)[1].split("  python-windows:\n", 1)[0]
+        self.assertIn("runs-on: macos-15", mac_job)
+        self.assertIn('test "$(uname -m)" = arm64', mac_job)
+        package_job = workflow.split("  windows-package:\n", 1)[1].split("  hygiene:\n", 1)[0]
+        self.assertIn("(github.event_name == 'workflow_dispatch' && inputs.windows_package)", package_job)
+
+    def test_windows_stage_pr_packages_the_candidate_commit(self) -> None:
+        workflow = (ROOT / ".github/workflows/ci.yml").read_text(encoding="utf-8")
+        package_job = workflow.split("  windows-package:\n", 1)[1].split("  hygiene:\n", 1)[0]
+        self.assertIn("needs: python-windows", package_job)
+        self.assertIn("github.event_name == 'pull_request'", package_job)
+        self.assertIn("startsWith(github.head_ref, 'windows/stage-')", package_job)
+        self.assertIn("ref: ${{ github.event.pull_request.head.sha || github.sha }}", package_job)
+        self.assertIn("$env:GITHUB_SHA = git rev-parse HEAD", package_job)
 
     def test_windows_package_job_reports_missing_scripts_before_building(self) -> None:
         workflow = (ROOT / ".github/workflows/ci.yml").read_text(encoding="utf-8")

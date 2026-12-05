@@ -1,0 +1,21 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "identifier": "com.harry.translate.windows",
+  "mainBinaryName": "harry-translate",
+  "build": { "beforeDevCommand": "npm run dev", "beforeBuildCommand": "" },
+  "bundle": {
+    "targets": ["nsis"],
+    "icon": ["icons/icon.ico"],
+    "windows": {
+      "allowDowngrades": false,
+      "nsis": {
+        "installMode": "currentUser",
+        "installerHooks": "nsis/harry-installer-hooks.nsh",
+        "languages": ["English"],
+        "customLanguageFiles": {
+          "English": "nsis/languages/English.nsh"
+        }
+      }
+    }
+  }
+}

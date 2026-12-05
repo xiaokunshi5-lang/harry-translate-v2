@@ -34,3 +34,5 @@
 - `.agents/workflow.config`、`.agents/baseline/`、修复日志与快照属于本地过程数据，由脚本生成或由用户填写，不随包预置。
 - 脚本会执行 `.agents/workflow.config` 中的命令，部分脚本会创建 Git 提交、标签、救援分支或执行回滚。首次使用请在副本里试跑，并先用 `--dry-run` 预演回滚。
 - `scripts/` 下的文件是随工作流包分发的独立副本，不是硬链接；它们与仓库根目录脚本有部分差异。修改任一方时，应先判断是项目实现还是可移植模板，并同步更新对应测试和说明，不能假定另一份会自动更新。
+
+- [Windows staged verification workflow](WINDOWS_STAGE_VALIDATION_WORKFLOW.md)
