@@ -1,4 +1,5 @@
-import { AudioLines, Signal } from "lucide-react";
+import { useLocale, type Message } from "../../i18n/Locale";
+import { ArrowRight, Signal } from "lucide-react";
 import {
   IMMERSIVE_TEXT_SHADOW,
   subtitleBackgroundColor,
@@ -9,7 +10,7 @@ import type {
   UserSettings,
 } from "../../shared/types";
 
-const LANGUAGE_LABELS: Record<LanguageCode, string> = {
+const LANGUAGE_LABELS: Record<LanguageCode, Message> = {
   auto: "自动识别",
   zh: "中文",
   en: "英语",
@@ -19,6 +20,17 @@ const LANGUAGE_LABELS: Record<LanguageCode, string> = {
   ja: "日语",
   ko: "韩语",
   de: "德语",
+};
+
+const CAPTION_SAMPLES: Record<Exclude<LanguageCode, "auto">, string> = {
+  zh: "欢迎参加今天的会议，我们现在开始。",
+  en: "Welcome to today's meeting. We will begin now.",
+  fr: "Bienvenue à la réunion. Nous allons commencer.",
+  es: "Les damos la bienvenida a la reunión. Vamos a empezar.",
+  it: "Benvenuti alla riunione. Stiamo per iniziare.",
+  ja: "本日の会議にご参加いただきありがとうございます。それでは始めます。",
+  ko: "오늘 회의에 참석해 주셔서 감사합니다. 지금 시작하겠습니다.",
+  de: "Willkommen zur heutigen Besprechung. Wir fangen jetzt an.",
 };
 
 function emphasisWeight(
@@ -41,6 +53,10 @@ export function PreviewStage({
   draft: UserSettings;
   needsSetup: boolean;
 }) {
+  const { t } = useLocale();
+  const sourceLanguage = draft.source_lang === "auto"
+    ? (draft.target_lang === "zh" ? "en" : "zh")
+    : draft.source_lang;
   const showSource = draft.subtitle_display_mode !== "translation";
   const showTarget = draft.subtitle_display_mode !== "original";
   const sourceStyle = emphasisWeight("source", draft.subtitle_emphasis);
@@ -58,7 +74,8 @@ export function PreviewStage({
             fontSize: draft.source_font_size,
             textShadow,
           },
-          content: "欢迎参加今天的会议，我们现在开始。",
+          content: CAPTION_SAMPLES[sourceLanguage],
+          lang: sourceLanguage,
         }
       : null,
     showTarget
@@ -70,7 +87,8 @@ export function PreviewStage({
             fontSize: draft.target_font_size,
             textShadow,
           },
-          content: "Welcome to today's meeting. We will begin now.",
+          content: CAPTION_SAMPLES[draft.target_lang],
+          lang: draft.target_lang,
         }
       : null,
   ].filter((row) => row !== null);
@@ -82,17 +100,17 @@ export function PreviewStage({
       data-presentation={
         draft.overlay_immersive ? "background-blend" : "standard"
       }
-      aria-label="实时字幕预览"
+      aria-label={t("实时字幕预览")}
     >
       <div className="preview-stage__meta">
         <span className="preview-stage__route">
-          {LANGUAGE_LABELS[draft.source_lang]}
-          <i />
-          {LANGUAGE_LABELS[draft.target_lang]}
+          {t(LANGUAGE_LABELS[draft.source_lang])}
+          <ArrowRight size={14} role="img" aria-label={t("翻译为")} />
+          {t(LANGUAGE_LABELS[draft.target_lang])}
         </span>
         <span className="preview-stage__status">
           <Signal size={15} />
-          {needsSetup ? "等待密钥" : "等待实时会话"}
+          {needsSetup ? t("等待密钥") : t("等待实时会话")}
         </span>
       </div>
 
@@ -106,12 +124,12 @@ export function PreviewStage({
           lineHeight: draft.line_height_multiplier,
         }}
       >
-        <AudioLines className="preview-stage__wave" size={18} />
         <div>
           {rows.map((row, index) =>
             row.role === "source" ? (
               <p
                 key={row.role}
+                lang={row.lang}
                 className={
                   draft.show_subtitle_dividers && index < rows.length - 1
                     ? "has-divider"
@@ -122,7 +140,7 @@ export function PreviewStage({
                 {row.content}
               </p>
             ) : (
-              <strong key={row.role} style={row.style}>
+              <strong key={row.role} lang={row.lang} style={row.style}>
                 {row.content}
               </strong>
             ),
@@ -132,10 +150,8 @@ export function PreviewStage({
 
       <div className="preview-stage__footer">
         <span>{draft.active_model}</span>
-        <span>
-          原文 {draft.source_font_size}px · 译文 {draft.target_font_size}px ·{" "}
-          {draft.line_height_multiplier.toFixed(2)}x · {draft.background_opacity}% 背景
-        </span>
+        <span>{t("原文 {0}px · 译文 {1}px", draft.source_font_size, draft.target_font_size)}</span>
+        <span>{draft.line_height_multiplier.toFixed(2)}× · {t("{0}% 背景", draft.background_opacity)}</span>
       </div>
     </section>
   );

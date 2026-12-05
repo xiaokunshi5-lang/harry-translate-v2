@@ -1,3 +1,4 @@
+import { useLocale, type Message } from "../../i18n/Locale";
 import {
   ChevronDown,
   ChevronUp,
@@ -36,7 +37,7 @@ export interface SummaryWidgetProps {
   onDisabled?: () => void;
 }
 
-function modeLabel(mode: SummaryMode | undefined): string {
+function modeLabel(mode: SummaryMode | undefined): Message {
   return mode === "rules" ? "纯规则" : "百炼模型";
 }
 
@@ -46,6 +47,7 @@ export function SummaryWidget({
   nativeWindow = false,
   onDisabled,
 }: SummaryWidgetProps) {
+  const { t } = useLocale();
   const [expanded, setExpanded] = useState(false);
   const [snapshot, setSnapshot] = useState<SummarySnapshot>(EMPTY_SUMMARY);
   const [loading, setLoading] = useState(false);
@@ -74,7 +76,7 @@ export function SummaryWidget({
         }
       })
       .catch(() => {
-        if (active) setError("总结服务暂不可用");
+        if (active) setError(t("总结服务暂不可用"));
       })
       .finally(() => {
         if (active) setLoading(false);
@@ -137,7 +139,7 @@ export function SummaryWidget({
     try {
       setSnapshot(await refreshSummary());
     } catch {
-      setError("暂时无法提炼，请稍后重试");
+      setError(t("暂时无法提炼，请稍后重试"));
     } finally {
       setLoading(false);
     }
@@ -149,7 +151,7 @@ export function SummaryWidget({
       await saveSettings({ summary_mode: mode });
       setSnapshot(await refreshSummary());
     } catch {
-      setError("模式切换失败");
+      setError(t("模式切换失败"));
     }
   };
 
@@ -158,7 +160,7 @@ export function SummaryWidget({
     try {
       await saveSettings({ summary_enabled: false });
     } catch {
-      setError("关闭失败，后台总结仍在运行");
+      setError(t("关闭失败，后台总结仍在运行"));
       return;
     }
     setExpanded(false);
@@ -179,13 +181,13 @@ export function SummaryWidget({
         <button
           type="button"
           className="summary-icon"
-          aria-label="打开重点总结"
-          title="打开重点总结"
+          aria-label={t("打开重点总结")}
+          title={t("打开重点总结")}
           onClick={() => setWindowExpanded(true)}
         >
           <Sparkles size={21} />
           {unread > 0 ? (
-            <span className="summary-icon__badge" aria-label={`${unread} 条重点`}>
+            <span className="summary-icon__badge" aria-label={t("{0} 条重点", unread)}>
               {unread > 9 ? "9+" : unread}
             </span>
           ) : null}
@@ -196,14 +198,14 @@ export function SummaryWidget({
 
   const engineLabel =
     snapshot.engine_used === "rules_fallback"
-      ? "规则兜底"
+      ? t("规则兜底")
       : snapshot.engine_used === "rules"
-        ? "纯规则"
-        : modeLabel(snapshot.mode);
+        ? t("纯规则")
+        : t(modeLabel(snapshot.mode));
 
   return (
     <div className={shellClass} data-summary-widget="expanded">
-      <section className="summary-panel" aria-label="重点总结">
+      <section className="summary-panel" aria-label={t("重点总结")}>
         <header
           className="summary-panel__header"
           {...(nativeWindow ? { "data-tauri-drag-region": true } : {})}
@@ -211,7 +213,7 @@ export function SummaryWidget({
           <span className="summary-panel__identity">
             <GripHorizontal size={16} className="summary-panel__grip" />
             <span>
-              <strong>重点总结</strong>
+              <strong>{t("重点总结")}</strong>
               <small>{engineLabel}</small>
             </span>
           </span>
@@ -219,8 +221,8 @@ export function SummaryWidget({
             <button
               type="button"
               className="summary-action"
-              aria-label="立即总结"
-              title="立即总结"
+              aria-label={t("立即总结")}
+              title={t("立即总结")}
               disabled={loading}
               onClick={() => void runRefresh()}
             >
@@ -229,8 +231,8 @@ export function SummaryWidget({
             <button
               type="button"
               className="summary-action"
-              aria-label="收起回小图标"
-              title="收起"
+              aria-label={t("收起回小图标")}
+              title={t("收起")}
               onClick={() => setWindowExpanded(false)}
             >
               <ChevronDown size={17} />
@@ -238,8 +240,8 @@ export function SummaryWidget({
             <button
               type="button"
               className="summary-action summary-action--power"
-              aria-label="彻底关闭总结"
-              title="关闭总结"
+              aria-label={t("彻底关闭总结")}
+              title={t("关闭总结")}
               onClick={() => void stopSummary()}
             >
               <Power size={16} />
@@ -247,38 +249,32 @@ export function SummaryWidget({
           </span>
         </header>
 
-        <div className="summary-panel__mode" role="group" aria-label="总结模式">
+        <div className="summary-panel__mode" role="group" aria-label={t("总结模式")}>
           <button
             type="button"
             className={snapshot.mode !== "rules" ? "is-selected" : ""}
             aria-pressed={snapshot.mode !== "rules"}
             onClick={() => void changeMode("bailian")}
-          >
-            百炼模型
-          </button>
+          >{t("百炼模型")}</button>
           <button
             type="button"
             className={snapshot.mode === "rules" ? "is-selected" : ""}
             aria-pressed={snapshot.mode === "rules"}
             onClick={() => void changeMode("rules")}
-          >
-            纯规则
-          </button>
+          >{t("纯规则")}</button>
         </div>
 
         <div className="summary-panel__body">
           {error ? <p className="summary-message is-error">{error}</p> : null}
           {loading && snapshot.pinned.length === 0 ? (
-            <p className="summary-message">正在整理重点…</p>
+            <p className="summary-message">{t("正在整理重点…")}</p>
           ) : null}
           {!loading && snapshot.pinned.length === 0 ? (
-            <p className="summary-message">
-              暂无重点，继续同传后会自动整理。
-            </p>
+            <p className="summary-message">{t("暂无重点，继续同传后会自动整理。")}</p>
           ) : null}
 
           {snapshot.pinned.length > 0 ? (
-            <div className="summary-pinned" aria-label="核心重点">
+            <div className="summary-pinned" aria-label={t("核心重点")}>
               {snapshot.pinned.map((item, index) => (
                 <article
                   key={`${item.level}-${item.text}-${index}`}
@@ -286,7 +282,7 @@ export function SummaryWidget({
                 >
                   <span className="summary-point__level">P{item.level}</span>
                   <span className="summary-point__content">
-                    <small>{item.category || "重点"}</small>
+                    <small>{item.category || t("重点")}</small>
                     <strong>{item.text}</strong>
                   </span>
                 </article>
@@ -297,7 +293,7 @@ export function SummaryWidget({
           {snapshot.archived.length > 0 ? (
             <details className="summary-archive">
               <summary>
-                <span>辅助信息 · {snapshot.archived.length}</span>
+                <span>{t("辅助信息 ·")} {snapshot.archived.length}</span>
                 <ChevronUp size={15} />
               </summary>
               <div className="summary-archive__list">
@@ -308,7 +304,7 @@ export function SummaryWidget({
                   >
                     <span className="summary-point__level">P{item.level}</span>
                     <span className="summary-point__content">
-                      <small>{item.category || "细节"}</small>
+                      <small>{item.category || t("细节")}</small>
                       <strong>{item.text}</strong>
                     </span>
                   </article>

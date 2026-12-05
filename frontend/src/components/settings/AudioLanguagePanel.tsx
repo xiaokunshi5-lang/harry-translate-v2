@@ -1,4 +1,6 @@
-import { AlertTriangle, Mic2, Radio } from "lucide-react";
+import { useLocale, type Message } from "../../i18n/Locale";
+import type { ReactNode } from "react";
+import { AlertTriangle, ArrowRight, Mic2, Radio } from "lucide-react";
 import { useEffect, useState } from "react";
 import { getAudioDevices, selectAudioInput } from "../../shared/apiClient";
 import type {
@@ -15,7 +17,7 @@ import {
   SettingsSection,
 } from "./Controls";
 
-const LANGUAGE_NAMES: Record<LanguageCode, string> = {
+const LANGUAGE_NAMES: Record<LanguageCode, Message> = {
   auto: "自动识别",
   zh: "中文",
   en: "英语",
@@ -28,6 +30,7 @@ const LANGUAGE_NAMES: Record<LanguageCode, string> = {
 };
 
 export function AudioLanguagePanel({
+  headerAction,
   draft,
   catalog,
   health,
@@ -35,6 +38,7 @@ export function AudioLanguagePanel({
   onExternalSettings,
   isWindows,
 }: {
+  headerAction?: ReactNode;
   draft: UserSettings;
   catalog: ProviderCatalog | null;
   health: HealthResponse | null;
@@ -42,6 +46,7 @@ export function AudioLanguagePanel({
   onExternalSettings: (settings: UserSettings) => void;
   isWindows: boolean;
 }) {
+  const { t } = useLocale();
   const provider =
     catalog?.providers[draft.active_provider] ||
     Object.values(catalog?.providers || {})[0] ||
@@ -85,12 +90,21 @@ export function AudioLanguagePanel({
 
   const audioStatus = audioFeedback?.status || audioProbe?.status || "unavailable";
   const loopbackMissing = audioStatus === "loopback_missing";
+  const systemStatus = audioSwitchState === "switching"
+    ? { tone: "pending", label: t("正在切换") }
+    : audioStatus === "available"
+      ? { tone: "ready", label: t("可用") }
+      : loopbackMissing
+        ? { tone: "warning", label: t("缺少回环设备") }
+        : audioStatus === "request_failed"
+          ? { tone: "error", label: t("切换失败") }
+          : { tone: "pending", label: t("等待探测") };
   const loopbackHint =
     audioFeedback?.hint ||
     audioProbe?.hint ||
     (isWindows
-      ? "未检测到 WASAPI 回环。请在 Windows 声音设置中启用播放设备后重试。"
-      : "未检测到 BlackHole 2ch。安装后请在音频 MIDI 设置中创建多输出设备。");
+      ? t("未检测到 WASAPI 回环。请在 Windows 声音设置中启用播放设备后重试。")
+      : t("未检测到 BlackHole 2ch。安装后请在音频 MIDI 设置中创建多输出设备。"));
 
   const changeAudioInput = async (mode: AudioInputMode) => {
     setAudioSwitchState("switching");
@@ -123,14 +137,15 @@ export function AudioLanguagePanel({
   return (
     <div className="settings-panel-stack">
       <SettingsSection
-        title="声音输入"
+        headerAction={headerAction}
+        title={t("声音输入")}
         description={isWindows
-          ? "选择麦克风或默认播放设备的 WASAPI 回环。"
-          : "选择麦克风或系统回环输入；缺少 BlackHole 2ch 时会安全回退麦克风。"}
+          ? t("选择麦克风或默认播放设备的 WASAPI 回环。")
+          : t("选择麦克风或系统回环输入；缺少 BlackHole 2ch 时会安全回退麦克风。")}
       >
-        <SettingsField label="麦克风设备" help={health?.audio_backend || "音频后端尚未探测"}>
+        <SettingsField label={t("麦克风设备")} help={t("留空时使用系统默认输入设备")}>
           <Select
-            ariaLabel="麦克风设备"
+            ariaLabel={t("麦克风设备")}
             value={draft.input_device || ""}
             onChange={(value) =>
               onImmediate({
@@ -139,7 +154,7 @@ export function AudioLanguagePanel({
               })
             }
           >
-            <option value="">{isWindows ? "自动选择" : "系统默认设备"}</option>
+            <option value="">{isWindows ? t("自动选择") : t("系统默认设备")}</option>
             {microphoneDevices.map((device, index) => (
               <option key={`${device.name}-${device.index ?? index}`} value={device.name}>
                 {device.name}
@@ -148,44 +163,30 @@ export function AudioLanguagePanel({
             ))}
           </Select>
         </SettingsField>
-        <SettingsField label="音频输入模式">
+        <SettingsField label={t("音频输入模式")} help={t("系统声音需要可用的回环设备")}>
           <Select
-            ariaLabel="音频输入模式"
+            ariaLabel={t("音频输入模式")}
             value={draft.audio_input}
             disabled={audioSwitchState === "switching"}
             onChange={(value) => void changeAudioInput(value as AudioInputMode)}
           >
-            <option value="microphone">仅麦克风</option>
-            <option value="system">仅系统声音</option>
-            <option value="both">麦克风 + 系统声音</option>
+            <option value="microphone">{t("仅麦克风")}</option>
+            <option value="system">{t("仅系统声音")}</option>
+            <option value="both">{t("麦克风 + 系统声音")}</option>
           </Select>
         </SettingsField>
-        <div className="settings-status-grid">
-          <div className="settings-status-tile">
-            <Mic2 size={18} />
-            <span>
-              <strong>麦克风</strong>
-              <small>{health?.audio_error ? "需要检查权限" : "可用"}</small>
-            </span>
-          </div>
-          <div className="settings-status-tile">
-            <Radio size={18} />
-            <span>
-              <strong>系统声音</strong>
-              <small>
-                {audioSwitchState === "switching"
-                  ? "正在切换"
-                  : audioStatus === "available"
-                  ? "可用"
-                  : audioStatus === "loopback_missing"
-                    ? "缺少回环设备"
-                    : audioStatus === "request_failed"
-                      ? "切换失败"
-                      : "等待探测"}
-              </small>
-            </span>
-          </div>
-        </div>
+        <ul className="settings-audio-status" aria-label={t("音源状态")} aria-live="polite">
+          <li data-status={health?.audio_error ? "warning" : health ? "ready" : "pending"}>
+            <Mic2 size={16} aria-hidden="true" />
+            <strong>{t("麦克风")}</strong>
+            <span>{health?.audio_error ? t("需要检查权限") : health ? t("可用") : t("等待探测")}</span>
+          </li>
+          <li data-status={systemStatus.tone}>
+            <Radio size={16} aria-hidden="true" />
+            <strong>{t("系统声音")}</strong>
+            <span>{systemStatus.label}</span>
+          </li>
+        </ul>
         {health?.audio_error ? (
           <div className="settings-notice is-warning">
             <AlertTriangle size={18} />
@@ -203,17 +204,17 @@ export function AudioLanguagePanel({
               <small>{loopbackHint}</small>
               {isWindows ? (
                 <ol className="settings-notice-steps">
-                  <li>打开 Windows「设置」→「系统」→「声音」。</li>
-                  <li>启用并选择要捕获的默认输出设备。</li>
-                  <li>返回本页重新探测。</li>
+                  <li>{t("打开 Windows「设置」→「系统」→「声音」。")}</li>
+                  <li>{t("启用并选择要捕获的默认输出设备。")}</li>
+                  <li>{t("返回本页重新探测。")}</li>
                 </ol>
               ) : (
                 <ol className="settings-notice-steps">
-                  <li>安装 BlackHole 2ch（终端可执行：brew install blackhole-2ch）。</li>
-                  <li>打开 macOS「音频 MIDI 设置」。</li>
-                  <li>左下角点「+」创建「多输出设备」，勾选 BlackHole 2ch。</li>
-                  <li>在系统声音输出中切换到该多输出设备。</li>
-                  <li>返回本页重新探测。</li>
+                  <li>{t("安装 BlackHole 2ch（终端可执行：brew install blackhole-2ch）。")}</li>
+                  <li>{t("打开 macOS「音频 MIDI 设置」。")}</li>
+                  <li>{t("左下角点「+」创建「多输出设备」，勾选 BlackHole 2ch。")}</li>
+                  <li>{t("在系统声音输出中切换到该多输出设备。")}</li>
+                  <li>{t("返回本页重新探测。")}</li>
                 </ol>
               )}
             </span>
@@ -223,20 +224,27 @@ export function AudioLanguagePanel({
           <div className="settings-notice is-warning">
             <AlertTriangle size={18} />
             <span>
-              <strong>音频输入切换失败</strong>
+              <strong>{t("音频输入切换失败")}</strong>
               <small>{audioFeedback.hint}</small>
             </span>
           </div>
         ) : null}
+        <details className="settings-diagnostic-details">
+          <summary>{t("音频后端详情")}</summary>
+          <p>{t("音频后端：")}{health?.audio_backend || t("尚未探测")}；{isWindows
+              ? t("系统声音通过 WASAPI 回环采集，缺少回环设备时回退麦克风。")
+              : t("系统声音通过回环设备采集，缺少 BlackHole 2ch 时回退麦克风。")}
+          </p>
+        </details>
       </SettingsSection>
 
       <SettingsSection
-        title="语言方向"
-        description="目录来自已注册的实时引擎能力矩阵。"
+        title={t("语言方向")}
+        description={t("选择字幕的源语言与目标语言。")}
       >
-        <SettingsField label="源语言" help="Qwen 3.8 由模型自动识别源语种">
+        <SettingsField label={t("源语言")} help={t("自动时由模型判断源语种")}>
           <Select
-            ariaLabel="源语言"
+            ariaLabel={t("源语言")}
             value={draft.source_lang}
             onChange={(value) =>
               onImmediate({ source_lang: value as LanguageCode })
@@ -244,15 +252,15 @@ export function AudioLanguagePanel({
           >
             {sources.map((language) => (
               <option key={language} value={language}>
-                {LANGUAGE_NAMES[language]}
-                {language === "auto" ? "（自动）" : ` · ${language}`}
+                {t(LANGUAGE_NAMES[language])}
+                {language === "auto" ? t("（自动）") : ` · ${language}`}
               </option>
             ))}
           </Select>
         </SettingsField>
-        <SettingsField label="目标语言">
+        <SettingsField label={t("目标语言")}>
           <Select
-            ariaLabel="目标语言"
+            ariaLabel={t("目标语言")}
             value={draft.target_lang}
             onChange={(value) =>
               onImmediate({
@@ -262,16 +270,20 @@ export function AudioLanguagePanel({
           >
             {targets.map((language) => (
               <option key={language} value={language}>
-                {LANGUAGE_NAMES[language]} · {language}
+                {t(LANGUAGE_NAMES[language])} · {language}
               </option>
             ))}
           </Select>
         </SettingsField>
-        <div className="settings-language-route" aria-label="当前语言方向">
-          <span>{LANGUAGE_NAMES[draft.source_lang]}</span>
-          <i />
-          <strong>{LANGUAGE_NAMES[draft.target_lang]}</strong>
+        <div className="settings-language-route" role="group" aria-label={t("当前语言方向")}>
+          <span>{t(LANGUAGE_NAMES[draft.source_lang])}</span>
+          <ArrowRight size={16} role="img" aria-label={t("翻译为")} />
+          <strong>{t(LANGUAGE_NAMES[draft.target_lang])}</strong>
         </div>
+        <details className="settings-diagnostic-details">
+          <summary>{t("语言支持详情")}</summary>
+          <p>{t("语言目录来自 R06 已注册实时引擎的能力矩阵；Qwen 3.8 由模型自动识别源语种。")}</p>
+        </details>
       </SettingsSection>
     </div>
   );

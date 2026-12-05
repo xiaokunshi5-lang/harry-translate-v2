@@ -1,12 +1,20 @@
+import { useLocale, type Message } from "../i18n/Locale";
+import { Select } from "../components/settings/Controls";
 import {
   ArrowRight,
   BookmarkPlus,
   Captions,
+  ChevronDown,
   Languages,
+  Maximize,
+  Minimize,
+  Palette,
   Radio,
   Settings2,
+  X,
 } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { BrandMark, WorkspacePreferences, useWorkspaceAppearance } from "../components/WorkspaceChrome";
 import { QuickTermBar } from "../components/glossary/QuickTermBar";
 import { SummaryWidget } from "../components/summary/SummaryWidget";
 import { LanguageStatusCapsule } from "../components/status/LanguageStatusCapsule";
@@ -17,6 +25,7 @@ import type {
   EngineEvent,
   HealthResponse,
   LanguageCode,
+  SubtitleDisplayMode,
   SubtitleEmphasis,
   SummarySnapshot,
   UserSettings,
@@ -61,7 +70,7 @@ const INITIAL_CHANNEL: ChannelState = {
 
 const TARGET_LANGUAGES: Array<{
   value: Exclude<LanguageCode, "auto">;
-  label: string;
+  label: Message;
 }> = [
   { value: "en", label: "英语" },
   { value: "zh", label: "中文" },
@@ -233,16 +242,39 @@ function emphasisWeight(
 }
 
 function backgroundOpacity(opacity: number): string {
-  return `rgba(17, 31, 27, ${Math.max(0.08, Math.min(1, opacity / 100))})`;
+  return `rgba(0, 0, 0, ${Math.max(0.08, Math.min(1, opacity / 100))})`;
 }
+
+const MONITOR_BACKDROPS = [
+  { id: "graphite", label: "石墨灰" },
+  { id: "black", label: "纯黑" },
+  { id: "slate", label: "深灰蓝" },
+] as const;
+
+type MonitorBackdrop = (typeof MONITOR_BACKDROPS)[number]["id"];
+
+const CAPTION_MODES = [
+  { value: "original", label: "原文" },
+  { value: "translation", label: "译文" },
+  { value: "bilingual", label: "双语" },
+] as const satisfies ReadonlyArray<{ value: SubtitleDisplayMode; label: Message }>;
+
+const CAPTION_SCALES = [
+  { value: 0.8, label: "较小" },
+  { value: 1, label: "跟随设置" },
+  { value: 1.25, label: "较大" },
+] as const satisfies ReadonlyArray<{ value: number; label: Message }>;
 
 function SubtitleRows({
   settings,
   state,
+  scale,
 }: {
   settings: UserSettings;
   state: ChannelState;
+  scale: number;
 }) {
+  const { t } = useLocale();
   const showSource = settings.subtitle_display_mode !== "translation";
   const showTarget = settings.subtitle_display_mode !== "original";
   const sourceEmphasis = emphasisWeight("source", settings.subtitle_emphasis);
@@ -255,7 +287,7 @@ function SubtitleRows({
           style: {
             ...sourceEmphasis,
             color: settings.mic_subtitle_color,
-            fontSize: `${settings.source_font_size}px`,
+            fontSize: `${settings.source_font_size * scale}px`,
           },
         }
       : null,
@@ -266,7 +298,7 @@ function SubtitleRows({
           style: {
             ...targetEmphasis,
             color: settings.subtitle_color,
-            fontSize: `${settings.target_font_size}px`,
+            fontSize: `${settings.target_font_size * scale}px`,
           },
         }
       : null,
@@ -286,6 +318,7 @@ function SubtitleRows({
         textAlign: settings.subtitle_alignment,
       }}
     >
+      {rows.length === 0 ? <p className="monitor-caption-empty">{t("等待字幕")}</p> : null}
       {rows.map((row) => (
         <div
           key={row.role}
@@ -307,42 +340,34 @@ function SubtitleRows({
 
 function Frame({
   children,
-  needsSetup,
-  health,
   quickOptionId,
+  theme,
 }: {
   children: React.ReactNode;
-  needsSetup: boolean;
-  health: HealthResponse | null;
   quickOptionId: string;
+  theme: ReturnType<typeof useWorkspaceAppearance>;
 }) {
+  const { t } = useLocale();
   const [quickOpen, setQuickOpen] = useState(false);
+  const { appearance, workspaceHref } = theme;
 
   return (
-    <main className="monitor-shell">
+    <main className="monitor-shell workspace-theme" data-appearance={appearance} data-theme={theme.theme}>
       <header className="monitor-topbar">
-        <a href="/" className="monitor-brand">
-          <span>H</span>
+        <a href={workspaceHref("/")} className="monitor-brand">
+          <BrandMark />
           <strong>HARRY Translate</strong>
         </a>
-        <span className={`monitor-global-state ${needsSetup ? "is-warning" : "is-ready"}`}>
-          <i />
-          {needsSetup ? "等待配置" : "本地服务可用"}
-          {health?.port ? ` · :${health.port}` : ""}
-        </span>
         <button
           type="button"
           className={`monitor-quick-toggle${quickOpen ? " is-active" : ""}`}
           aria-expanded={quickOpen}
           onClick={() => setQuickOpen((value) => !value)}
         >
-          <BookmarkPlus size={16} />
-          快捷词条
-        </button>
-        <a href="/settings" className="monitor-settings">
-          <Settings2 size={17} />
-          设置
-        </a>
+          <BookmarkPlus size={16} />{t("快捷词条")}</button>
+        <WorkspacePreferences preferences={theme} />
+        <a href={workspaceHref("/settings")} className="monitor-settings">
+          <Settings2 size={17} />{t("设置")}</a>
       </header>
       <div className="monitor-quick-drawer">
         <QuickTermBar
@@ -358,7 +383,61 @@ function Frame({
 }
 
 export function MonitorScreens() {
+  const { t } = useLocale();
+  const theme = useWorkspaceAppearance();
   const path = window.location.pathname;
+  const captionFrame = useRef<HTMLElement>(null);
+  const captionDialog = useRef<HTMLDialogElement>(null);
+  const [captionMode, setCaptionMode] = useState<SubtitleDisplayMode | null>(null);
+  const [captionScale, setCaptionScale] = useState<number>(1);
+  const [backdrop, setBackdrop] = useState<MonitorBackdrop>("graphite");
+  const [isFullscreen, setIsFullscreen] = useState(false);
+  const [windowExpanded, setWindowExpanded] = useState(false);
+  const [fullscreenBusy, setFullscreenBusy] = useState(false);
+  const presentationExpanded = isFullscreen || windowExpanded;
+
+  useEffect(() => {
+    const syncFullscreen = () => {
+      setIsFullscreen(document.fullscreenElement === captionFrame.current);
+    };
+    document.addEventListener("fullscreenchange", syncFullscreen);
+    return () => document.removeEventListener("fullscreenchange", syncFullscreen);
+  }, []);
+
+  useEffect(() => {
+    if (!windowExpanded) return;
+    const exitOnEscape = (event: KeyboardEvent) => {
+      if (event.key === "Escape" && !captionDialog.current?.open) setWindowExpanded(false);
+    };
+    window.addEventListener("keydown", exitOnEscape);
+    return () => window.removeEventListener("keydown", exitOnEscape);
+  }, [windowExpanded]);
+
+  async function toggleFullscreen() {
+    const frame = captionFrame.current;
+    if (!frame || fullscreenBusy) return;
+    if (windowExpanded) {
+      setWindowExpanded(false);
+      return;
+    }
+    if (!document.fullscreenEnabled) {
+      setWindowExpanded(true);
+      return;
+    }
+    setFullscreenBusy(true);
+    try {
+      if (document.fullscreenElement === frame) {
+        await document.exitFullscreen();
+      } else {
+        await frame.requestFullscreen();
+      }
+    } catch {
+      if (document.fullscreenElement !== frame) setWindowExpanded(true);
+    } finally {
+      setFullscreenBusy(false);
+    }
+  }
+
   const [health, setHealth] = useState<HealthResponse | null>(null);
   const [config, setConfig] = useState<ConfigResponse | null>(null);
   const [switching, setSwitching] = useState(false);
@@ -404,11 +483,11 @@ export function MonitorScreens() {
   }, []);
 
   const routeTitle = useMemo(() => {
-    if (path === "/en") return "中译英单窗大屏";
-    if (path === "/zh") return "英译中单窗大屏";
-    if (path === "/split") return "单窗双语监看";
-    return "实时同传控制台";
-  }, [path]);
+    if (path === "/en") return t("中译英单窗大屏");
+    if (path === "/zh") return t("英译中单窗大屏");
+    if (path === "/split") return t("单窗双语监看");
+    return t("实时同传控制台");
+  }, [path, t]);
 
   const canSwitchTarget = path !== "/en" && path !== "/zh";
   const quickOptionId =
@@ -439,7 +518,7 @@ export function MonitorScreens() {
           : current,
       );
     } catch (error) {
-      setSwitchError(error instanceof Error ? error.message : "切换失败");
+      setSwitchError(error instanceof Error ? error.message : t("切换失败"));
     } finally {
       setSwitching(false);
     }
@@ -458,79 +537,188 @@ export function MonitorScreens() {
     );
   }, []);
 
+  const engineFailed = ["auth_error", "quota_error", "closed"].includes(channelState.engineState);
+  const reconnecting = channelState.engineState === "reconnecting" || channelState.healthStatus === "reconnecting(backoff)";
+  const hasSubtitles = Boolean(channelState.source.trim() || channelState.target.trim());
+  let sessionLabel = t("等待字幕");
+  let sessionTone = "idle";
+  if (needsSetup) {
+    sessionLabel = t("需要配置");
+    sessionTone = "attention";
+  } else if (engineFailed) {
+    sessionLabel = t("连接异常");
+    sessionTone = "error";
+  } else if (switching || reconnecting) {
+    sessionLabel = switching ? t("正在切换语言") : t("正在重连");
+    sessionTone = "attention";
+  } else if (channelState.phase === "open") {
+    sessionLabel = hasSubtitles ? t("正在接收字幕") : t("已连接 · 等待字幕");
+    sessionTone = "ready";
+  } else if (channelState.phase === "connecting") {
+    sessionLabel = t("正在连接");
+  } else if (channelState.phase === "closed") {
+    sessionLabel = t("连接已断开");
+    sessionTone = "error";
+  }
+
   return (
-    <Frame needsSetup={needsSetup} health={health} quickOptionId={quickOptionId}>
+    <Frame quickOptionId={quickOptionId} theme={theme}>
       <section className="monitor-focus monitor-focus--single">
-        <header className="monitor-focus__top">
-          <div>
-            <span className="monitor-eyebrow">SINGLE WINDOW · BILINGUAL</span>
-            <h1>{routeTitle}</h1>
-          </div>
-          <div className="monitor-focus__controls">
-            {canSwitchTarget ? (
-              <label className="monitor-language-switch">
-                <Languages size={15} />
-                <span>目标语言</span>
-                <select
-                  aria-label="目标语言快速切换"
-                  value={effectiveTarget}
-                  disabled={!settings || switching}
-                  onChange={(event) => void changeTarget(event.target.value)}
+        <section
+          ref={captionFrame}
+          className="monitor-caption-frame"
+          data-backdrop={backdrop}
+          data-expanded={windowExpanded || undefined}
+          aria-labelledby="monitor-route-title"
+        >
+          <header className="monitor-caption-frame__header">
+            <div className="monitor-caption-frame__title">
+              <h1 id="monitor-route-title">{routeTitle}</h1>
+              <span className="monitor-session-state" data-tone={sessionTone} role="status">
+                {sessionLabel}
+              </span>
+            </div>
+            <div className="monitor-caption-frame__tools">
+              {canSwitchTarget ? (
+                <div className="monitor-language-switch">
+                  <Languages size={15} />
+                  <span>{t("目标语言")}</span>
+                  <Select
+                    ariaLabel={t("目标语言快速切换")}
+                    value={effectiveTarget}
+                    disabled={!settings || switching}
+                    onChange={(next) => void changeTarget(next)}
+                  >
+                    {TARGET_LANGUAGES.map((language) => (
+                      <option key={language.value} value={language.value}>
+                        {t(language.label)}
+                      </option>
+                    ))}
+                  </Select>
+                </div>
+              ) : null}
+              <div className="monitor-display-control" title={t("字幕区背景")}>
+                <Palette size={16} aria-hidden="true" />
+                <Select
+                  id="monitor-background"
+                  ariaLabel={t("字幕区背景")}
+                  value={backdrop}
+                  onChange={(next) => {
+                    const choice = MONITOR_BACKDROPS.find(({ id }) => id === next);
+                    if (choice) setBackdrop(choice.id);
+                  }}
                 >
-                  {TARGET_LANGUAGES.map((language) => (
-                    <option key={language.value} value={language.value}>
-                      {language.label}
-                    </option>
+                  {MONITOR_BACKDROPS.map(({ id, label }) => (
+                    <option value={id} key={id}>{t(label)}</option>
                   ))}
-                </select>
-              </label>
-            ) : null}
-            <LanguageStatusCapsule
-              engineState={channelState.engineState}
-              healthStatus={channelState.healthStatus}
-              reason={channelState.reason}
-              backoffSeconds={channelState.backoffSeconds}
-              reconnectAttempt={channelState.reconnectAttempt}
-              needsSetup={needsSetup}
-              switching={switching}
-            />
-          </div>
-        </header>
-
-        <div className="monitor-focus__status" aria-live="polite">
-          <span>
-            {channelState.phase === "open" ? "本地单通道已连接" : "本地单通道等待中"}
-          </span>
-          {channelState.reason ? <small>{channelState.reason}</small> : null}
-          {switchError ? <small>{switchError}</small> : null}
-        </div>
-
-        {settings ? (
-          <SubtitleRows settings={settings} state={channelState} />
-        ) : (
-          <div className="monitor-focus__loading">正在读取单窗字幕配置…</div>
-        )}
+                </Select>
+              </div>
+              <button
+                type="button"
+                className="monitor-display-control monitor-caption-settings-trigger"
+                aria-haspopup="dialog"
+                aria-label={t("大屏字幕设置")}
+                title={t("大屏字幕设置")}
+                disabled={!settings}
+                onClick={() => captionDialog.current?.showModal()}
+              >
+                <Captions size={16} aria-hidden="true" />
+                <span>{t("大屏字幕设置")}</span>
+              </button>
+              <button
+                type="button"
+                id="monitor-fullscreen"
+                className="monitor-display-control"
+                aria-disabled={fullscreenBusy || undefined}
+                onClick={() => void toggleFullscreen()}
+              >
+                {presentationExpanded ? <Minimize size={16} aria-hidden="true" /> : <Maximize size={16} aria-hidden="true" />}
+                {presentationExpanded ? t("退出全屏") : t("全屏")}
+              </button>
+            </div>
+          </header>
+          {settings ? (
+            <>
+              <SubtitleRows
+                settings={captionMode ? { ...settings, subtitle_display_mode: captionMode } : settings}
+                state={channelState}
+                scale={captionScale}
+              />
+              <dialog
+                ref={captionDialog}
+                className="workspace-preferences monitor-caption-settings"
+                aria-labelledby="monitor-caption-settings-title"
+              >
+                <div className="workspace-preferences__panel">
+                  <header className="workspace-preferences__header">
+                    <h2 id="monitor-caption-settings-title">{t("大屏字幕设置")}</h2>
+                    <button type="button" aria-label={t("关闭字幕设置")} onClick={() => captionDialog.current?.close()}>
+                      <X size={18} aria-hidden="true" />
+                    </button>
+                  </header>
+                  <div className="workspace-preferences__body">
+                    <fieldset>
+                      <legend>{t("字幕模式")}</legend>
+                      <div className="workspace-preferences__options">
+                        <label>
+                          <input type="radio" name="monitor-caption-mode" checked={captionMode === null} onChange={() => setCaptionMode(null)} />
+                          <span>{t("跟随设置")}</span>
+                        </label>
+                        {CAPTION_MODES.map(({ value, label }) => (
+                          <label key={value}>
+                            <input type="radio" name="monitor-caption-mode" checked={captionMode === value} onChange={() => setCaptionMode(value)} />
+                            <span>{t(label)}</span>
+                          </label>
+                        ))}
+                      </div>
+                    </fieldset>
+                    <fieldset>
+                      <legend>{t("字幕字号")}</legend>
+                      <div className="workspace-preferences__options">
+                        {CAPTION_SCALES.map(({ value, label }) => (
+                          <label key={value}>
+                            <input type="radio" name="monitor-caption-scale" checked={captionScale === value} onChange={() => setCaptionScale(value)} />
+                            <span>{t(label)}</span>
+                          </label>
+                        ))}
+                      </div>
+                    </fieldset>
+                  </div>
+                </div>
+              </dialog>
+            </>
+          ) : (
+            <div className="monitor-focus__loading">{t("正在读取单窗字幕配置…")}</div>
+          )}
+          {switchError ? <p className="monitor-switch-feedback" role="alert">{switchError}</p> : null}
+        </section>
 
         <footer className="monitor-focus__footer">
-          <nav className="monitor-route-links" aria-label="视图与设置">
-            <a href="/en">
-              <Captions size={15} />
-              中译英
-            </a>
-            <a href="/zh">
-              <Radio size={15} />
-              英译中
-            </a>
-            <a href="/settings">
-              字幕与热词设置
-              <ArrowRight size={14} />
+          <nav className="monitor-route-links" aria-label={t("视图与设置")}>
+            <a href={theme.workspaceHref("/en")}>
+              <Captions size={15} />{t("中译英")}</a>
+            <a href={theme.workspaceHref("/zh")}>
+              <Radio size={15} />{t("英译中")}</a>
+            <a href={theme.workspaceHref("/settings")}>{t("字幕与热词设置")}<ArrowRight size={14} />
             </a>
           </nav>
-          <div className="monitor-focus__facts">
-            <span>50 ms 微切片</span>
-            <span>单一上游会话</span>
-            <span>零连接不推流</span>
-          </div>
+          <details className="monitor-connection-details">
+            <summary>{t("连接详情")} <ChevronDown size={14} aria-hidden="true" /></summary>
+            <div className="monitor-connection-details__body">
+              <LanguageStatusCapsule
+                engineState={channelState.engineState}
+                healthStatus={channelState.healthStatus}
+                reason={channelState.reason}
+                backoffSeconds={channelState.backoffSeconds}
+                reconnectAttempt={channelState.reconnectAttempt}
+                needsSetup={needsSetup}
+                switching={switching}
+              />
+              <span>{channelState.phase === "open" ? t("本地字幕通道已连接") : t("本地字幕通道未连接")}</span>
+              {health?.port ? <span>{t("本地端口")} {health.port}</span> : null}
+              {channelState.reason === "waiting_for_client" ? <span>{t("等待字幕客户端")}</span> : null}
+            </div>
+          </details>
         </footer>
       </section>
       <SummaryWidget

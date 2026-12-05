@@ -1,6 +1,7 @@
+import { useLocale, type Message } from "../../../i18n/Locale";
 import { invokeOverlayResize, type ResizeEdge } from "./resizeIpc";
 
-const EDGES: Array<{ edge: ResizeEdge; label: string }> = [
+const EDGES: Array<{ edge: ResizeEdge; label: Message }> = [
   { edge: "n", label: "上边缘缩放" },
   { edge: "s", label: "下边缘缩放" },
   { edge: "e", label: "右边缘缩放" },
@@ -22,6 +23,7 @@ export function ResizeHandles({
   onResizeDelta,
   onResizeCommit,
 }: ResizeHandlesProps) {
+  const { t } = useLocale();
   if (disabled) {
     return null;
   }
@@ -70,7 +72,7 @@ export function ResizeHandles({
         <div
           key={edge}
           data-resize-edge={edge}
-          aria-label={label}
+          aria-label={t(label)}
           className={`overlay-resize-handle overlay-resize-handle--${edge}`}
           onPointerDown={(event) => startResize(edge, event)}
         />

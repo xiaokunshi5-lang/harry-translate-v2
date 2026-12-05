@@ -63,7 +63,7 @@ try {
     { name: "desktop", width: 1440, height: 900 },
     { name: "narrow", width: 390, height: 844 },
   ]) {
-    const page = await browser.newPage({ viewport });
+    const page = await browser.newPage({ viewport, locale: "zh-CN" });
     const summaryRequests = [];
     page.on("request", (request) => {
       if (request.url().includes("/api/summary")) summaryRequests.push(request.url());

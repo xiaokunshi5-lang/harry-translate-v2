@@ -1,9 +1,10 @@
+import { useLocale, type Message } from "../i18n/Locale";
 import {
   BookOpenText,
   Captions,
   CheckCircle2,
   Download,
-  ExternalLink,
+  MonitorPlay,
   Gauge,
   LoaderCircle,
   LogOut,
@@ -12,13 +13,16 @@ import {
   Wifi,
   WifiOff,
 } from "lucide-react";
+import * as Tabs from "@radix-ui/react-tabs";
 import { useCallback, useEffect, useRef, useState } from "react";
+import { BrandMark, WorkspacePreferences, useWorkspaceAppearance } from "../components/WorkspaceChrome";
 import { AudioLanguagePanel } from "../components/settings/AudioLanguagePanel";
 import { Toggle } from "../components/settings/Controls";
 import { GeneralDiagnosticsPanel } from "../components/settings/GeneralDiagnosticsPanel";
 import { GlossaryInsightsPanel } from "../components/settings/GlossaryInsightsPanel";
 import { PreviewStage } from "../components/settings/PreviewStage";
 import { ProvidersPanel } from "../components/settings/ProvidersPanel";
+import { SettingsSplitHandle, useSettingsSplit } from "../components/settings/SettingsSplit";
 import { SubtitlePanel } from "../components/settings/SubtitlePanel";
 import { LanguageStatusCapsule } from "../components/status/LanguageStatusCapsule";
 import {
@@ -49,15 +53,15 @@ type TabId = "providers" | "audio" | "subtitles" | "glossary" | "general";
 
 const TABS: Array<{
   id: TabId;
-  label: string;
-  caption: string;
+  label: Message;
+  compactLabel: Message;
   icon: typeof SlidersHorizontal;
 }> = [
-  { id: "providers", label: "模型与服务", caption: "Provider", icon: SlidersHorizontal },
-  { id: "audio", label: "声音与语言", caption: "Audio", icon: Mic2 },
-  { id: "subtitles", label: "字幕与外观", caption: "Subtitle", icon: Captions },
-  { id: "glossary", label: "热词与总结", caption: "Insights", icon: BookOpenText },
-  { id: "general", label: "通用与诊断", caption: "System", icon: Gauge },
+  { id: "providers", label: "模型与服务", compactLabel: "模型", icon: SlidersHorizontal },
+  { id: "audio", label: "声音与语言", compactLabel: "声音", icon: Mic2 },
+  { id: "subtitles", label: "字幕与外观", compactLabel: "字幕", icon: Captions },
+  { id: "glossary", label: "热词与总结", compactLabel: "热词", icon: BookOpenText },
+  { id: "general", label: "通用与诊断", compactLabel: "通用", icon: Gauge },
 ];
 
 // Settings only subscribes to the passive /ws/config feed, never /ws/main.
@@ -127,8 +131,31 @@ export function openBrowserFallback(
   }
 }
 
+const COMPACT_SETTINGS = "(max-width: 520px)";
+
+function useCompactSettings() {
+  const [compact, setCompact] = useState(() => window.matchMedia?.(COMPACT_SETTINGS)?.matches ?? false);
+  useEffect(() => {
+    const media = window.matchMedia?.(COMPACT_SETTINGS);
+    if (!media) return;
+    const update = () => setCompact(media.matches);
+    media.addEventListener("change", update);
+    update();
+    return () => media.removeEventListener("change", update);
+  }, []);
+  return compact;
+}
+
 export function SettingsView() {
+  const { t } = useLocale();
+  const preferences = useWorkspaceAppearance();
+  const { appearance, theme, sidebarContrast, workspaceHref } = preferences;
+  const sidebar = useSettingsSplit("sidebar");
+  const preview = useSettingsSplit("preview");
+  const [previewChoices, setPreviewChoices] = useState<Partial<Record<TabId, boolean>>>({});
   const [activeTab, setActiveTab] = useState<TabId>("providers");
+  const compact = useCompactSettings();
+  const previewOpen = previewChoices[activeTab] ?? (activeTab === "subtitles" && !compact);
   const [overlayStatus, setOverlayStatus] = useState<OverlayStatus>(
     INITIAL_OVERLAY_STATUS,
   );
@@ -252,21 +279,19 @@ export function SettingsView() {
 
   if (status === "loading" || status === "idle") {
     return (
-      <main className="settings-loading">
+      <main className="settings-loading workspace-theme" data-appearance={appearance} data-theme={theme}>
         <LoaderCircle size={24} className="spin" />
-        <span>正在读取本地配置</span>
+        <span>{t("正在读取本地配置")}</span>
       </main>
     );
   }
 
   if (status === "error" || !draft) {
     return (
-      <main className="settings-loading">
-        <strong>配置读取失败</strong>
+      <main className="settings-loading workspace-theme" data-appearance={appearance} data-theme={theme}>
+        <strong>{t("配置读取失败")}</strong>
         <span>{error || "request_failed"}</span>
-        <button type="button" className="settings-button" onClick={() => void init()}>
-          重试
-        </button>
+        <button type="button" className="settings-button" onClick={() => void init()}>{t("重试")}</button>
       </main>
     );
   }
@@ -274,19 +299,19 @@ export function SettingsView() {
   const needsSetup = config?.needs_setup ?? true;
   const nativeRuntime = isTauriRuntime();
   const apiKeyMask = config?.api_key_masked || config?.key_mask || "";
-  const activeLabel = TABS.find((tab) => tab.id === activeTab)?.label || "";
+  const activeLabel = t((TABS.find((tab) => tab.id === activeTab) ?? TABS[0]).label);
   const mainEngine = config?.engine_states?.main;
   const overlayBusy = overlayAction !== null;
   const isRealtimeOn = isOverlayRealtimeActive(overlayStatus);
   const overlayStateText = overlayBusy
-    ? "正在切换…"
+    ? t("正在切换…")
     : isRealtimeOn
-      ? "实时翻译已开启"
+      ? t("实时翻译已开启")
       : needsSetup
-        ? "配置密钥后可开启实时翻译"
+        ? t("配置密钥后可开启实时翻译")
         : overlayStatus.visible
-          ? "实时翻译已关闭，悬浮窗仍可见"
-          : "已待机（悬浮窗已隐藏）";
+          ? t("实时翻译已关闭，悬浮窗仍可见")
+          : t("已待机（悬浮窗已隐藏）");
 
   const waitForAuthoritativeStatus = async (
     expectedEnabled: boolean,
@@ -311,7 +336,7 @@ export function SettingsView() {
   const toggleRealtimeTranslation = async (nextEnabled: boolean) => {
     if (overlayBusyRef.current) return;
     if (needsSetup) {
-      setOverlayError("配置密钥后才可开启实时翻译");
+      setOverlayError(t("配置密钥后才可开启实时翻译"));
       return;
     }
 
@@ -329,17 +354,15 @@ export function SettingsView() {
           current === null
             ? ""
             : isOverlayRealtimeActive(current)
-              ? "；服务端当前为开启状态"
+              ? t("；服务端当前为开启状态")
               : current.visible
-                ? "；悬浮窗仍可见"
-                : "；服务端仍为关闭状态";
+                ? t("；悬浮窗仍可见")
+                : t("；服务端仍为关闭状态");
         const stopDetail = current?.stop_error
-          ? `；停止错误：${current.stop_error}`
+          ? t("；停止错误：{0}", current.stop_error)
           : "";
         setOverlayError(
-          `${nextEnabled ? "开启" : "关闭"}实时翻译失败：${
-            result.message || "实时翻译切换未完成"
-          }${truthDetail}${stopDetail}`,
+          t("{0}实时翻译失败：{1}{2}{3}", nextEnabled ? "开启" : "关闭", result.message || "实时翻译切换未完成", truthDetail, stopDetail),
         );
         return;
       }
@@ -349,10 +372,10 @@ export function SettingsView() {
         await refreshOverlayStatus();
         setOverlayError(
           opened === "new_tab"
-            ? "原生壳不可用，已打开浏览器辅助大屏；实时翻译开关未开启"
+            ? t("原生壳不可用，已打开浏览器辅助大屏；实时翻译开关未开启")
             : opened === "same_tab"
-              ? "原生壳不可用，已切换到浏览器辅助大屏；实时翻译开关未开启"
-              : "浏览器拦截了辅助窗口，请使用“浏览器大屏（辅助）”链接",
+              ? t("原生壳不可用，已切换到浏览器辅助大屏；实时翻译开关未开启")
+              : t("浏览器拦截了辅助窗口，请使用“浏览器大屏（辅助）”链接"),
         );
         return;
       }
@@ -362,7 +385,7 @@ export function SettingsView() {
         nextEnabled && result.action === "starting",
       );
       if (!current) {
-        throw new Error("无法读取实时翻译真实状态");
+        throw new Error(t("无法读取实时翻译真实状态"));
       }
       const confirmed = nextEnabled
         ? isOverlayRealtimeActive(current)
@@ -370,29 +393,29 @@ export function SettingsView() {
       if (!confirmed) {
         setOverlayError(
           nextEnabled
-            ? "实时翻译未能开启，开关仍保持后端真实状态"
-            : "实时翻译未能完全关闭，请检查悬浮窗与音频状态",
+            ? t("实时翻译未能开启，开关仍保持后端真实状态")
+            : t("实时翻译未能完全关闭，请检查悬浮窗与音频状态"),
         );
       }
     } catch (requestError) {
       const current = await refreshOverlayStatus();
       const truthDetail =
         current === null
-          ? "；无法确认服务端状态"
+          ? t("；无法确认服务端状态")
           : isOverlayRealtimeActive(current)
-            ? "；服务端当前为开启状态"
+            ? t("；服务端当前为开启状态")
             : current.visible
-              ? "；悬浮窗仍可见"
-              : "；已回退到关闭状态";
+              ? t("；悬浮窗仍可见")
+              : t("；已回退到关闭状态");
       const message =
         requestError instanceof Error
           ? requestError.message
-          : "请求失败";
+          : t("请求失败");
       const stopDetail = current?.stop_error
-        ? `；停止错误：${current.stop_error}`
+        ? t("；停止错误：{0}", current.stop_error)
         : "";
       setOverlayError(
-        `${nextEnabled ? "开启" : "关闭"}实时翻译失败：${message}${truthDetail}${stopDetail}`,
+        t("{0}实时翻译失败：{1}{2}{3}", t(nextEnabled ? "开启" : "关闭"), message, truthDetail, stopDetail),
       );
     } finally {
       overlayBusyRef.current = false;
@@ -401,21 +424,35 @@ export function SettingsView() {
   };
   const syncTitle =
     saveState === "error"
-      ? error || "实时同步失败"
+      ? error || t("实时同步失败")
       : saveState === "saving"
-        ? "正在实时同步设置"
+        ? t("正在实时同步设置")
         : saveState === "saved"
-          ? "设置已实时同步"
-          : "实时同步已启用";
+          ? t("已同步")
+          : t("自动同步已连接");
   const syncDetail =
     saveState === "saving"
-      ? "正在合并连续操作并串行写入本机配置。"
+      ? t("正在合并连续操作并串行写入本机配置。")
       : saveState === "saved"
-        ? "更改已推送到控制台与原生悬浮窗。"
+        ? t("更改已推送到控制台与原生悬浮窗。")
         : saveState === "error"
-          ? "本地草稿已保留，可继续操作后重试同步。"
-          : "开关、选项与滑块会自动同步，无需手动保存。";
+          ? t("本地草稿已保留，可继续操作后重试同步。")
+          : t("开关、选项与滑块会自动同步，无需手动保存。");
   const socketConnected = configSocketPhase === "open";
+  const syncStatus = (
+    <div className="settings-sync" data-state={saveState} data-connected={socketConnected}>
+      <span className="settings-sync__status" role="status" aria-describedby="settings-sync-help">
+        {saveState === "error" ? <WifiOff size={15} /> : saveState === "saving" ? (
+          <LoaderCircle size={15} className="spin" />
+        ) : socketConnected ? <CheckCircle2 size={15} /> : <Wifi size={15} />}
+        {saveState === "idle" && !socketConnected ? t("正在连接实时配置") : syncTitle}
+      </span>
+      <span id="settings-sync-help" className="sr-only">{syncDetail}</span>
+      {saveState === "error" ? (
+        <button type="button" className="settings-button settings-savebar__retry" onClick={flush}>{t("重试同步")}</button>
+      ) : null}
+    </div>
+  );
   const exportSessionId =
     transcriptSessionRecorder.count > 0
       ? transcriptSessionRecorder.currentSessionId
@@ -423,7 +460,7 @@ export function SettingsView() {
 
   const downloadSession = async (format: SessionExportFormat) => {
     if (!exportSessionId) {
-      setExportMessage("还没有可导出的会话");
+      setExportMessage(t("还没有可导出的会话"));
       return;
     }
     try {
@@ -432,10 +469,10 @@ export function SettingsView() {
       anchor.href = url;
       anchor.rel = "noopener";
       anchor.click();
-      setExportMessage(`已准备下载 ${format.toUpperCase()} 文件`);
+      setExportMessage(t("已准备下载 {0} 文件", format.toUpperCase()));
     } catch (requestError) {
       setExportMessage(
-        requestError instanceof Error ? requestError.message : "导出失败",
+        requestError instanceof Error ? requestError.message : t("导出失败"),
       );
     }
   };
@@ -448,7 +485,7 @@ export function SettingsView() {
       setAuxiliaryError(
         requestError instanceof Error
           ? requestError.message
-          : "无法打开浏览器辅助大屏",
+          : t("无法打开浏览器辅助大屏"),
       );
     }
   };
@@ -456,7 +493,7 @@ export function SettingsView() {
   const quitApplication = async () => {
     if (appQuitBusy) return;
     const confirmed = window.confirm(
-      "退出 HARRY Translate？实时翻译将立即停止，本地服务也会关闭。",
+      t("退出 HARRY Translate？实时翻译将立即停止，本地服务也会关闭。"),
     );
     if (!confirmed) return;
     setAppQuitBusy(true);
@@ -466,7 +503,7 @@ export function SettingsView() {
     } catch (requestError) {
       setAppQuitBusy(false);
       setAppQuitError(
-        requestError instanceof Error ? requestError.message : "退出请求失败",
+        requestError instanceof Error ? requestError.message : t("退出请求失败"),
       );
     }
   };
@@ -474,47 +511,50 @@ export function SettingsView() {
   const isWindows = health?.audio_backend === "wasapi" || /\bWindows\b/i.test(navigator.userAgent);
 
   return (
-    <main className="settings-shell">
-      <aside className="settings-sidebar">
+    <Tabs.Root
+      className="settings-tabs-root"
+      value={activeTab}
+      onValueChange={(value) => setActiveTab(value as TabId)}
+    >
+    <main
+      className="settings-shell workspace-theme"
+      data-appearance={appearance}
+      data-theme={theme}
+      style={sidebar.style}
+    >
+      <aside className="settings-sidebar" id="settings-sidebar" data-sidebar-contrast={sidebarContrast}>
         <div className="settings-brand" aria-label="HARRY Translate">
-          <span className="settings-brand__mark">H</span>
+          <BrandMark />
           <span>
             <strong>HARRY</strong>
             <small>Translate</small>
           </span>
         </div>
 
-        <nav className="settings-nav" aria-label="配置中心">
+        <Tabs.List className="settings-nav" aria-label={t("配置中心")}>
           {TABS.map((tab) => {
             const Icon = tab.icon;
             return (
-              <button
+              <Tabs.Trigger
                 key={tab.id}
-                type="button"
+                value={tab.id}
+                aria-label={t(tab.label)}
+                title={t(tab.label)}
                 className={activeTab === tab.id ? "is-selected" : ""}
-                aria-current={activeTab === tab.id ? "page" : undefined}
-                onClick={() => setActiveTab(tab.id)}
               >
-                <Icon size={19} />
-                <span>
-                  <strong>{tab.label}</strong>
-                  <small>{tab.caption}</small>
-                </span>
-              </button>
+                <Icon size={18} aria-hidden="true" />
+                <strong className="settings-nav__label">{t(tab.label)}</strong>
+                <strong className="settings-nav__compact-label">{t(tab.compactLabel)}</strong>
+              </Tabs.Trigger>
             );
           })}
-        </nav>
+        </Tabs.List>
 
-        <div
-          className={`settings-sidebar__footer${
-            nativeRuntime ? " settings-sidebar__footer--native" : ""
-          }`}
-        >
-          <span className={needsSetup ? "is-warning" : "is-ready"}>
-            <i />
-            {needsSetup ? "等待配置" : "密钥已就绪"}
-          </span>
-          {nativeRuntime ? (
+        <div className="settings-sidebar__preferences">
+          <WorkspacePreferences preferences={preferences} showSidebarContrast />
+        </div>
+        {nativeRuntime ? (
+          <div className="settings-sidebar__footer settings-sidebar__footer--native">
             <div className="settings-native-exit">
               <button
                 type="button"
@@ -525,67 +565,44 @@ export function SettingsView() {
                 onClick={() => void quitApplication()}
               >
                 <LogOut size={14} />
-                {appQuitBusy ? "正在退出…" : "退出应用"}
+                {appQuitBusy ? t("正在退出…") : t("退出应用")}
               </button>
-              <small id="settings-native-exit-help">
-                停止实时翻译并关闭本地服务
-              </small>
+              <small id="settings-native-exit-help">{t("停止实时翻译并关闭本地服务")}</small>
               {appQuitError ? (
                 <small role="alert" className="settings-native-exit__error">
                   {appQuitError}
                 </small>
               ) : null}
             </div>
-          ) : null}
-          <small>{isWindows ? "Windows" : "Apple Silicon · macOS"}</small>
-        </div>
+          </div>
+        ) : null}
       </aside>
+      <SettingsSplitHandle split="sidebar" handle={sidebar.handle} />
 
       <section className="settings-content">
         <header className="settings-topbar">
           <div className="settings-topbar__title">
-            <div className="settings-auxiliary-action">
-              {nativeRuntime ? (
-                <button
-                  type="button"
-                  className="settings-back settings-back--auxiliary"
-                  onClick={() => void openAuxiliaryMonitor()}
-                >
-                  <ExternalLink size={15} />
-                  浏览器大屏（辅助）
-                </button>
-              ) : (
-                <a href="/" className="settings-back settings-back--auxiliary">
-                  <ExternalLink size={15} />
-                  浏览器大屏（辅助）
-                </a>
-              )}
-              {auxiliaryError ? (
-                <small role="alert" className="settings-action-feedback--error">
-                  {auxiliaryError}
-                </small>
-              ) : null}
-            </div>
             <h1>{activeLabel}</h1>
           </div>
-          <div className="settings-topbar__status">
-            <span className="settings-engine-pill">
-              <LanguageStatusCapsule
-                compact
-                engineState={mainEngine?.state || "idle"}
-                healthStatus={mainEngine?.health_status || mainEngine?.state || "idle"}
-                reason={mainEngine?.reason || (needsSetup ? "needs_setup" : "")}
-                backoffSeconds={mainEngine?.backoff_seconds}
-                reconnectAttempt={mainEngine?.reconnect_attempt}
-                needsSetup={needsSetup}
-              />
-            </span>
-            <span className="settings-port">:{health?.port || "—"}</span>
-          </div>
-          <div className="settings-launch-actions settings-realtime-actions">
+          <div className="settings-realtime-actions">
             <div className="settings-realtime-switch">
               <span className="settings-realtime-switch__copy">
-                <strong>实时翻译</strong>
+                <span className="settings-realtime-switch__heading">
+                  <strong>{t("实时翻译")}</strong>
+                  <span className="settings-topbar__status">
+                    <span className="settings-engine-pill">
+                      <LanguageStatusCapsule
+                        compact
+                        engineState={mainEngine?.state || "idle"}
+                        healthStatus={mainEngine?.health_status || mainEngine?.state || "idle"}
+                        reason={mainEngine?.reason || (needsSetup ? "needs_setup" : "")}
+                        backoffSeconds={mainEngine?.backoff_seconds}
+                        reconnectAttempt={mainEngine?.reconnect_attempt}
+                        needsSetup={needsSetup}
+                      />
+                    </span>
+                  </span>
+                </span>
                 <small
                   id="realtime-switch-state"
                   aria-live="polite"
@@ -598,7 +615,7 @@ export function SettingsView() {
                 checked={isRealtimeOn}
                 disabled={needsSetup || overlayBusy}
                 busy={overlayBusy}
-                label="实时翻译"
+                label={t("实时翻译")}
                 ariaDescribedBy={
                   overlayError
                     ? "realtime-switch-state realtime-switch-error"
@@ -610,126 +627,136 @@ export function SettingsView() {
                 }}
               />
             </div>
-            {overlayError ? (
-              <small
-                id="realtime-switch-error"
-                role="alert"
-                className="settings-action-feedback settings-action-feedback--error"
+          </div>
+          <div className="settings-auxiliary-action">
+            {nativeRuntime ? (
+              <button
+                type="button"
+                className="settings-back settings-back--auxiliary"
+                onClick={() => void openAuxiliaryMonitor()}
               >
-                {overlayError}
-              </small>
-            ) : null}
+                <MonitorPlay size={18} aria-hidden="true" />{t("浏览器大屏")}</button>
+            ) : (
+              <a href={workspaceHref("/")} className="settings-back settings-back--auxiliary">
+                <MonitorPlay size={18} aria-hidden="true" />{t("浏览器大屏")}</a>
+            )}
           </div>
         </header>
+        <div className="settings-realtime-feedback">
+          {auxiliaryError ? (
+            <small role="alert" className="settings-action-feedback settings-action-feedback--error">
+              {auxiliaryError}
+            </small>
+          ) : null}
+          {overlayError ? (
+            <small
+              id="realtime-switch-error"
+              role="alert"
+              className="settings-action-feedback settings-action-feedback--error"
+            >
+              {overlayError}
+            </small>
+          ) : null}
+        </div>
 
         <div className="settings-scroll">
-          <PreviewStage draft={draft} needsSetup={needsSetup} />
-
-          <div className="settings-panel" role="tabpanel" aria-label={activeLabel}>
-            {activeTab === "providers" ? (
-              <ProvidersPanel
-                draft={draft}
-                catalog={catalog}
-                apiKeyMask={apiKeyMask}
-                needsSetup={needsSetup}
-                error={error}
-                testState={testState}
-                testResult={testResult}
-                onImmediate={applyImmediate}
-                onSaveSecret={saveSecret}
-                onTest={runConnectionTest}
-              />
-            ) : null}
-            {activeTab === "audio" ? (
-              <AudioLanguagePanel
-                draft={draft}
-                catalog={catalog}
-                health={health}
-                onImmediate={applyImmediate}
-                onExternalSettings={syncExternalSettings}
-                isWindows={isWindows}
-              />
-            ) : null}
-            {activeTab === "subtitles" ? (
-              <SubtitlePanel draft={draft} onImmediate={applyImmediate} />
-            ) : null}
-            {activeTab === "glossary" ? (
-              <GlossaryInsightsPanel
-                draft={draft}
-                onImmediate={applyImmediate}
-              />
-            ) : null}
-            {activeTab === "general" ? (
-              <>
-                <GeneralDiagnosticsPanel health={health} needsSetup={needsSetup} />
-                <div className="settings-export">
-                  <div>
-                    <strong>会话导出</strong>
-                    <small>仅导出当前唯一主会话，不包含 Token 或费用字段。</small>
-                  </div>
-                  <div className="settings-export__actions">
-                    {(["md", "srt", "json"] as const).map((format) => (
-                      <button
-                        key={format}
-                        type="button"
-                        className="settings-button settings-button--quiet"
-                        disabled={!exportSessionId}
-                        onClick={() => void downloadSession(format)}
-                      >
-                        <Download size={15} />
-                        {format.toUpperCase()}
-                      </button>
-                    ))}
-                  </div>
-                  {exportMessage ? (
-                    <small className="settings-action-feedback" aria-live="polite">
-                      {exportMessage}
-                    </small>
-                  ) : null}
-                </div>
-              </>
-            ) : null}
+          <div className="settings-workspace" data-tab={activeTab} data-preview-open={previewOpen} style={preview.style}>
+            <div className="settings-preview-actions">
+              <button
+                type="button"
+                className="settings-button settings-button--quiet"
+                aria-expanded={previewOpen}
+                aria-controls="settings-preview"
+                onClick={() => setPreviewChoices((previous) => ({ ...previous, [activeTab]: !previewOpen }))}
+              >
+                <Captions size={16} aria-hidden="true" />
+                {t(previewOpen ? "收起字幕预览" : "预览字幕")}
+              </button>
+            </div>
+            <div className="settings-main-column">
+              <Tabs.Content
+                value={activeTab}
+                className="settings-panel"
+                aria-label={activeLabel}
+              >
+                {activeTab === "providers" ? (
+                  <ProvidersPanel
+                    headerAction={syncStatus}
+                    draft={draft}
+                    catalog={catalog}
+                    apiKeyMask={apiKeyMask}
+                    needsSetup={needsSetup}
+                    error={error}
+                    testState={testState}
+                    testResult={testResult}
+                    onImmediate={applyImmediate}
+                    onSaveSecret={saveSecret}
+                    onTest={runConnectionTest}
+                  />
+                ) : null}
+                {activeTab === "audio" ? (
+                  <AudioLanguagePanel
+                    headerAction={syncStatus}
+                    draft={draft}
+                    catalog={catalog}
+                    health={health}
+                    onImmediate={applyImmediate}
+                    onExternalSettings={syncExternalSettings}
+                    isWindows={isWindows}
+                  />
+                ) : null}
+                {activeTab === "subtitles" ? (
+                  <SubtitlePanel headerAction={syncStatus} draft={draft} onImmediate={applyImmediate} />
+                ) : null}
+                {activeTab === "glossary" ? (
+                  <GlossaryInsightsPanel
+                    headerAction={syncStatus}
+                    draft={draft}
+                    onImmediate={applyImmediate}
+                  />
+                ) : null}
+                {activeTab === "general" ? (
+                  <>
+                    <GeneralDiagnosticsPanel headerAction={syncStatus} health={health} needsSetup={needsSetup} />
+                    <div className="settings-export">
+                      <div>
+                        <strong>{t("会话导出")}</strong>
+                        <small>{t("仅导出当前唯一主会话，不包含 Token 或费用字段。")}</small>
+                      </div>
+                      <div className="settings-export__actions">
+                        {(["md", "srt", "json"] as const).map((format) => (
+                          <button
+                            key={format}
+                            type="button"
+                            className="settings-button settings-button--quiet"
+                            disabled={!exportSessionId}
+                            onClick={() => void downloadSession(format)}
+                          >
+                            <Download size={15} />
+                            {format.toUpperCase()}
+                          </button>
+                        ))}
+                      </div>
+                      {exportMessage ? (
+                        <small className="settings-action-feedback" aria-live="polite">
+                          {exportMessage}
+                        </small>
+                      ) : null}
+                    </div>
+                  </>
+                ) : null}
+              </Tabs.Content>
+            </div>
+            {previewOpen ? <SettingsSplitHandle split="preview" handle={preview.handle} /> : null}
+            <aside id="settings-preview" className="settings-preview-rail" aria-label={t("字幕预览")} hidden={!previewOpen}>
+              {previewOpen ? <PreviewStage draft={draft} needsSetup={needsSetup} /> : null}
+            </aside>
           </div>
         </div>
 
-        <footer className="settings-savebar">
-          <span
-            className={`settings-savebar__message settings-savebar__message--${saveState}`}
-            aria-live="polite"
-          >
-            {saveState === "error" ? (
-              <WifiOff size={18} />
-            ) : saveState === "saving" ? (
-              <LoaderCircle size={18} className="spin" />
-            ) : (
-              <CheckCircle2 size={18} />
-            )}
-            <span>
-              <strong>{syncTitle}</strong>
-              <small>{syncDetail}</small>
-            </span>
-          </span>
-          <div className="settings-savebar__actions">
-            {saveState === "error" ? (
-              <button
-                type="button"
-                className="settings-button settings-savebar__retry"
-                onClick={flush}
-              >
-                重试同步
-              </button>
-            ) : null}
-            <span
-              className={`settings-sync-indicator${
-                socketConnected ? " is-connected" : ""
-              }`}
-            >
-              {socketConnected ? <Wifi size={15} /> : <WifiOff size={15} />}
-              {socketConnected ? "实时配置通道已连接" : "正在连接实时配置"}
-            </span>
-          </div>
-        </footer>
+
       </section>
     </main>
+    </Tabs.Root>
   );
 }

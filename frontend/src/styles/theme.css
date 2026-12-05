@@ -3,8 +3,8 @@
 @tailwind utilities;
 
 :root {
-  font-family:
-    "SF Pro Text", "PingFang SC", "Helvetica Neue", sans-serif;
+  --workspace-font: "Noto Sans SC Variable", system-ui, "PingFang SC", "Microsoft YaHei UI", sans-serif;
+  font-family: var(--workspace-font);
   color: #17221f;
   background: #f5f2eb;
   font-synthesis: none;
@@ -1016,17 +1016,17 @@ select:focus-visible {
 
 .settings-language-route {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: 10px;
+  gap: 4px 8px;
   padding: 12px 0;
   color: var(--muted);
-  font-size: 11px;
+  font-size: 13px;
 }
 
-.settings-language-route i {
-  width: 36px;
-  height: 1px;
-  background: #a7b3ad;
+.settings-language-route svg {
+  flex: none;
+  color: var(--blue-ink, var(--muted));
 }
 
 .settings-language-route strong {
