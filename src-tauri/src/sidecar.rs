@@ -6,6 +6,9 @@
 
 #[cfg(windows)]
 use crate::windows_job::{spawn_owned, JobObject};
+#[cfg(windows)]
+#[path = "sidecar_scratch.rs"]
+mod scratch;
 use parking_lot::Mutex;
 use serde::{Deserialize, Serialize};
 use std::io::{BufRead, BufReader, Read, Write};
@@ -433,6 +436,25 @@ fn spawn_owned_sidecar(command: &mut Command) -> Result<(ManagedChild, JobObject
     .map_err(|error| SidecarError::SpawnFailed(error.to_string()))
 }
 
+#[cfg(windows)]
+fn finish_windows_job(job: JobObject, scratch: Option<scratch::Scratch>, exit_code: u32) {
+    if let Err(error) = job.terminate(exit_code) {
+        tracing::warn!(%error, "failed to terminate sidecar job object");
+    }
+    if scratch.is_some() {
+        let deadline = Instant::now() + Duration::from_millis(500);
+        while Instant::now() < deadline {
+            match job.process_ids() {
+                Ok(ids) if ids.is_empty() => break,
+                Err(_) => break,
+                Ok(_) => thread::sleep(Duration::from_millis(20)),
+            }
+        }
+    }
+    drop(job);
+    drop(scratch);
+}
+
 pub struct PythonSidecarManager {
     project_root: PathBuf,
     resource_dir: Option<PathBuf>,
@@ -441,7 +463,7 @@ pub struct PythonSidecarManager {
     shutting_down: Arc<AtomicBool>,
     owns_child: AtomicBool,
     #[cfg(windows)]
-    job: Arc<Mutex<Option<JobObject>>>,
+    job: Arc<Mutex<Option<(JobObject, Option<scratch::Scratch>)>>>,
 }
 
 impl PythonSidecarManager {
@@ -521,14 +543,25 @@ impl PythonSidecarManager {
             .stderr(Stdio::inherit());
 
         #[cfg(windows)]
-        let (mut child, job) = spawn_owned_sidecar(&mut command)?;
+        let (mut child, job, scratch) = {
+            let scratch = if cfg!(debug_assertions) {
+                None
+            } else {
+                let temp = scratch::Scratch::new(&self.project_root)
+                    .map_err(|error| SidecarError::SpawnFailed(error.to_string()))?;
+                command.env("TEMP", temp.path()).env("TMP", temp.path());
+                Some(temp)
+            };
+            let (child, job) = spawn_owned_sidecar(&mut command)?;
+            (child, job, scratch)
+        };
         #[cfg(not(windows))]
         let mut child = command
             .spawn()
             .map_err(|error| SidecarError::SpawnFailed(error.to_string()))?;
         #[cfg(windows)]
         {
-            *self.job.lock() = Some(job);
+            *self.job.lock() = Some((job, scratch));
         }
         let pid = child.id();
         let stdout = child.stdout.take();
@@ -604,13 +637,8 @@ impl PythonSidecarManager {
             if let Some(code) = exited_code {
                 #[cfg(windows)]
                 {
-                    if let Some(job) = job_ref.lock().take() {
-                        if let Err(error) = job.terminate(1) {
-                            tracing::warn!(
-                                %error,
-                                "failed to terminate sidecar job object after child exit"
-                            );
-                        }
+                    if let Some((job, scratch)) = job_ref.lock().take() {
+                        finish_windows_job(job, scratch, 1);
                     }
                 }
                 *endpoint_ref.lock() = None;
@@ -720,10 +748,8 @@ impl PythonSidecarManager {
     #[cfg(windows)]
     fn terminate_owned_job(&self, exit_code: u32) {
         let job = self.job.lock().take();
-        if let Some(job) = job {
-            if let Err(error) = job.terminate(exit_code) {
-                tracing::warn!(%error, "failed to terminate sidecar job object");
-            }
+        if let Some((job, scratch)) = job {
+            finish_windows_job(job, scratch, exit_code);
         }
     }
 
@@ -985,7 +1011,7 @@ mod tests {
         }
         assert!(ids.len() >= 2, "tree must include a grandchild: {ids:?}");
         *manager.child.lock() = Some(child);
-        *manager.job.lock() = Some(job);
+        *manager.job.lock() = Some((job, None));
         manager.owns_child.store(true, Ordering::SeqCst);
 
         manager.shutdown();

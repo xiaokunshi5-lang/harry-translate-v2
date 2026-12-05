@@ -81,6 +81,15 @@ handles the WebView2 prerequisite. Both editions use the current user's
 `%LOCALAPPDATA%\HARRY Translate Data` and share the desktop single-instance
 behavior.
 
+## Sidecar extraction workspace
+
+The Windows release host gives its owned Sidecar a per-launch extraction
+workspace under `%LOCALAPPDATA%\HARRY Translate Data\sidecar-scratch`.
+The host cleans that workspace after the Sidecar job terminates. On the next
+launch, it retries cleanup of abandoned workspaces whose Windows file leases
+are no longer held. The cleanup only considers marked launch directories under
+the application scratch root and leaves other temporary directories untouched.
+
 ## Required physical tests
 
 - Install on a clean Windows 11 x64 user profile.
