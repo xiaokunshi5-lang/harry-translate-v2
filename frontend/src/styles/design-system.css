@@ -2106,6 +2106,10 @@ body:has(.workspace-theme[data-theme]) .workspace-select-menu {
   width: min(100%, 1240px);
   margin-inline: auto;
 }
+.settings-shell[data-windows-native="true"] .settings-topbar,
+.settings-shell[data-windows-native="true"] .settings-realtime-feedback {
+  padding-inline: max(var(--workspace-gutter), calc((100cqw - 1240px) / 2));
+}
 .settings-shell[data-windows-native="true"] {
   --control-line: color-mix(in srgb, var(--ink) 38%, var(--surface));
   --glass-border: color-mix(in srgb, var(--ink) 12%, transparent);
