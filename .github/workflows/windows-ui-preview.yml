@@ -1,0 +1,76 @@
+name: Windows UI preview
+
+on:
+  push:
+    branches:
+      - Closure/windows-green-preview
+    paths:
+      - .github/workflows/windows-ui-preview.yml
+
+permissions:
+  contents: read
+
+env:
+  PYTHON_VERSION: "3.12"
+  NODE_VERSION: "24"
+  UV_PROJECT_ENVIRONMENT: ".venv-v2"
+
+jobs:
+  windows-package:
+    name: Build Windows x64 preview
+    runs-on: windows-2022
+    timeout-minutes: 60
+    env:
+      RUSTUP_TOOLCHAIN: stable-x86_64-pc-windows-msvc
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+      - uses: astral-sh/setup-uv@v5
+        with:
+          enable-cache: true
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - run: npm ci --prefix frontend
+      - run: uv sync --frozen --python ${{ env.PYTHON_VERSION }}
+      - name: Verify Windows packaging scripts
+        shell: pwsh
+        run: |
+          $required = @(
+            "scripts/windows/package-windows.ps1",
+            "scripts/windows/package-windows-portable.ps1"
+          )
+          $missing = $required | Where-Object { -not (Test-Path $_ -PathType Leaf) }
+          if ($missing) {
+            throw "Windows packaging is not implemented yet. Missing required scripts: $($missing -join ', ')"
+          }
+      - name: Install cargo-tauri
+        run: cargo install tauri-cli --version 2.9.4 --locked
+      - name: Build NSIS installer and portable ZIP
+        shell: pwsh
+        run: |
+          $env:PYTHONUTF8 = "1"
+          powershell -NoProfile -ExecutionPolicy Bypass -File scripts/windows/package-windows.ps1
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          powershell -NoProfile -ExecutionPolicy Bypass -File scripts/windows/package-windows-portable.ps1
+      - name: Collect Windows release assets
+        shell: pwsh
+        env:
+          HARRY_RELEASE_TAG: green-icon-preview
+        run: |
+          # Record the source commit that the packages contain.
+          $env:GITHUB_SHA = git rev-parse HEAD
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          python scripts/release/collect_assets.py --platform windows --dist dist --output dist/release
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows-release-assets
+          path: dist/release/*
+          if-no-files-found: error
+          retention-days: 14

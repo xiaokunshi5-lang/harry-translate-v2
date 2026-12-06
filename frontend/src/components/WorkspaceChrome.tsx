@@ -1,4 +1,5 @@
 import { useLocale, type Message } from "../i18n/Locale";
+import { isTauriRuntime, tauriInvoke } from "../lib/backendBridge";
 import { Check, Settings2, X } from "lucide-react";
 import { useEffect, useId, useRef, useState } from "react";
 
@@ -76,6 +77,13 @@ export function useWorkspaceAppearance() {
   );
   const [systemDark, setSystemDark] = useState(() => window.matchMedia?.(DARK_SCHEME)?.matches ?? false);
   const appearance = mode === "system" ? (systemDark ? "dark" : "light") : mode;
+
+  useEffect(() => {
+    if (!isTauriRuntime() || !/Windows/i.test(navigator.userAgent)) return;
+    void tauriInvoke("set_brand_appearance", { appearance }).catch((error) => {
+      console.warn("Could not update the Windows brand icon:", error);
+    });
+  }, [appearance]);
 
   useEffect(() => {
     const media = window.matchMedia?.(DARK_SCHEME);

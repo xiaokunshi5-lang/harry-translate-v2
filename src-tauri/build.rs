@@ -13,6 +13,9 @@ fn main() {
     }
 
     if target_is_windows_msvc {
+        println!("cargo:rerun-if-changed=icons/icon.ico");
+        println!("cargo:rerun-if-changed=icons/appearance/dark.rgba");
+        println!("cargo:rerun-if-changed=icons/appearance/light.rgba");
         let manifest =
             std::path::Path::new(&std::env::var("CARGO_MANIFEST_DIR").expect("CARGO_MANIFEST_DIR"))
                 .join("windows.manifest");

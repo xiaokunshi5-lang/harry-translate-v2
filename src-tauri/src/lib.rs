@@ -183,6 +183,7 @@ pub fn run() {
         .manage(shared_state)
         .invoke_handler(tauri::generate_handler![
             windows::controls::app_quit,
+            windows::tray::set_brand_appearance,
             windows::controls::get_backend_endpoint,
             windows::controls::open_auxiliary_monitor_in_browser,
             windows::controls::overlay_get_state,
