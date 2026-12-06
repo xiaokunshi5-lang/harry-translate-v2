@@ -11,6 +11,8 @@ const SETTINGS_WIDTH: f64 = 1120.0;
 const SETTINGS_HEIGHT: f64 = 760.0;
 const SETTINGS_MIN_WIDTH: f64 = 820.0;
 const SETTINGS_MIN_HEIGHT: f64 = 580.0;
+const SETTINGS_MAX_WIDTH: f64 = 1440.0;
+const SETTINGS_MAX_HEIGHT: f64 = 1040.0;
 
 pub fn ensure_settings_window(app: &AppHandle) -> Result<WebviewWindow, String> {
     if let Some(window) = app.get_webview_window(SETTINGS_WINDOW_LABEL) {
@@ -25,9 +27,10 @@ pub fn ensure_settings_window(app: &AppHandle) -> Result<WebviewWindow, String> 
     .title(SETTINGS_TITLE)
     .inner_size(SETTINGS_WIDTH, SETTINGS_HEIGHT)
     .min_inner_size(SETTINGS_MIN_WIDTH, SETTINGS_MIN_HEIGHT)
+    .max_inner_size(SETTINGS_MAX_WIDTH, SETTINGS_MAX_HEIGHT)
     .center()
     .resizable(true)
-    .decorations(true)
+    .decorations(!cfg!(target_os = "windows"))
     .transparent(false)
     .always_on_top(false)
     .skip_taskbar(false)
@@ -46,6 +49,40 @@ pub fn ensure_settings_window(app: &AppHandle) -> Result<WebviewWindow, String> 
     });
 
     Ok(window)
+}
+
+#[tauri::command]
+pub fn settings_window_start_dragging(window: WebviewWindow) -> Result<(), String> {
+    window
+        .start_dragging()
+        .map_err(|error| format!("settings_window_drag_failed: {error}"))
+}
+
+#[tauri::command]
+pub fn settings_window_minimize(window: WebviewWindow) -> Result<(), String> {
+    window
+        .minimize()
+        .map_err(|error| format!("settings_window_minimize_failed: {error}"))
+}
+
+#[tauri::command]
+pub fn settings_window_toggle_maximize(window: WebviewWindow) -> Result<(), String> {
+    if window.is_maximized().unwrap_or(false) {
+        window
+            .unmaximize()
+            .map_err(|error| format!("settings_window_restore_failed: {error}"))
+    } else {
+        window
+            .maximize()
+            .map_err(|error| format!("settings_window_maximize_failed: {error}"))
+    }
+}
+
+#[tauri::command]
+pub fn settings_window_close(window: WebviewWindow) -> Result<(), String> {
+    window
+        .hide()
+        .map_err(|error| format!("settings_window_close_failed: {error}"))
 }
 
 pub fn show_and_focus_settings_window(app: &AppHandle) -> Result<(), String> {

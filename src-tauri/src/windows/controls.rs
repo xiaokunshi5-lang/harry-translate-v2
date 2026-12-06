@@ -525,6 +525,16 @@ pub(crate) fn sync_overlay_to_sidecar(app: &tauri::AppHandle) {
 }
 
 #[tauri::command]
+pub fn overlay_show_floating_window(app: tauri::AppHandle) -> Result<(), String> {
+    show_primary_overlay_window(&app)
+}
+
+#[tauri::command]
+pub fn overlay_hide_floating_window(app: tauri::AppHandle) -> Result<(), String> {
+    hide_primary_overlay(&app)
+}
+
+#[tauri::command]
 pub fn app_quit(app: tauri::AppHandle) -> Result<(), String> {
     request_application_exit(app);
     Ok(())

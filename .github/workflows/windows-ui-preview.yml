@@ -4,8 +4,7 @@ on:
   push:
     branches:
       - Closure/windows-green-preview
-    paths:
-      - .github/workflows/windows-ui-preview.yml
+  workflow_dispatch:
 
 permissions:
   contents: read

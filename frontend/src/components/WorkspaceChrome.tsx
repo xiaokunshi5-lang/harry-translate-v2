@@ -80,10 +80,10 @@ export function useWorkspaceAppearance() {
 
   useEffect(() => {
     if (!isTauriRuntime() || !/Windows/i.test(navigator.userAgent)) return;
-    void tauriInvoke("set_brand_appearance", { appearance }).catch((error) => {
+    void tauriInvoke("set_brand_appearance", { appearance, theme }).catch((error) => {
       console.warn("Could not update the Windows brand icon:", error);
     });
-  }, [appearance]);
+  }, [appearance, theme]);
 
   useEffect(() => {
     const media = window.matchMedia?.(DARK_SCHEME);

@@ -176,13 +176,19 @@ pub fn run() {
         }));
     #[cfg(target_os = "macos")]
     let builder = builder.plugin(tauri_nspanel::init());
+    #[cfg(target_os = "macos")]
+    let builder = builder.menu(build_app_menu).on_menu_event(handle_app_menu_event);
     let app = builder
         .plugin(tauri_plugin_opener::init())
-        .menu(build_app_menu)
-        .on_menu_event(handle_app_menu_event)
         .manage(shared_state)
         .invoke_handler(tauri::generate_handler![
             windows::controls::app_quit,
+            windows::controls::overlay_show_floating_window,
+            windows::controls::overlay_hide_floating_window,
+            windows::settings::settings_window_start_dragging,
+            windows::settings::settings_window_minimize,
+            windows::settings::settings_window_toggle_maximize,
+            windows::settings::settings_window_close,
             windows::tray::set_brand_appearance,
             windows::controls::get_backend_endpoint,
             windows::controls::open_auxiliary_monitor_in_browser,

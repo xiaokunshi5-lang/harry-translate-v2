@@ -15,13 +15,45 @@ use tauri::Manager;
 pub const TRAY_ID: &str = "harry-tray";
 
 #[tauri::command]
-pub fn set_brand_appearance(app: tauri::AppHandle, appearance: String) -> Result<(), String> {
-    let pixels: &[u8] = match appearance.as_str() {
-        "dark" => include_bytes!("../../icons/appearance/dark.rgba"),
-        "light" => include_bytes!("../../icons/appearance/light.rgba"),
+pub fn set_brand_appearance(
+    app: tauri::AppHandle,
+    appearance: String,
+    theme: String,
+) -> Result<(), String> {
+    let (mut pixels, source_background, source_mark) = match appearance.as_str() {
+        "dark" => (
+            include_bytes!("../../icons/appearance/dark.rgba").to_vec(),
+            [48.0, 50.0, 56.0],
+            [108.0, 207.0, 173.0],
+        ),
+        "light" => (
+            include_bytes!("../../icons/appearance/light.rgba").to_vec(),
+            [159.0, 224.0, 210.0],
+            [18.0, 51.0, 45.0],
+        ),
         _ => return Err("brand_appearance_invalid".to_string()),
     };
-    let icon = tauri::image::Image::new_owned(pixels.to_vec(), 64, 64);
+    let (target_background, target_mark) = match (theme.as_str(), appearance.as_str()) {
+        ("lime", "dark") => ([48.0, 50.0, 56.0], [180.0, 235.0, 137.0]),
+        ("lime", "light") => ([163.0, 229.0, 114.0], [36.0, 68.0, 26.0]),
+        ("pine", "dark") => ([48.0, 50.0, 56.0], [181.0, 223.0, 193.0]),
+        ("pine", "light") => ([157.0, 206.0, 178.0], [22.0, 71.0, 51.0]),
+        ("graphite", "dark") => ([48.0, 50.0, 56.0], [211.0, 213.0, 220.0]),
+        ("graphite", "light") => ([214.0, 215.0, 219.0], [56.0, 58.0, 64.0]),
+        ("ice", "dark") => ([48.0, 50.0, 56.0], [158.0, 220.0, 255.0]),
+        ("ice", "light") => ([171.0, 217.0, 239.0], [22.0, 68.0, 92.0]),
+        ("prism", "dark") => ([48.0, 50.0, 56.0], [218.0, 199.0, 242.0]),
+        ("prism", "light") => ([208.0, 185.0, 233.0], [76.0, 53.0, 108.0]),
+        _ => return Err("brand_theme_invalid".to_string()),
+    };
+    recolor_brand_pixels(
+        &mut pixels,
+        source_background,
+        source_mark,
+        target_background,
+        target_mark,
+    );
+    let icon = tauri::image::Image::new_owned(pixels, 64, 64);
 
     #[cfg(target_os = "windows")]
     {
@@ -45,6 +77,45 @@ pub fn set_brand_appearance(app: tauri::AppHandle, appearance: String) -> Result
     let _ = (app, icon);
 
     Ok(())
+}
+
+fn recolor_brand_pixels(
+    pixels: &mut [u8],
+    source_background: [f32; 3],
+    source_mark: [f32; 3],
+    target_background: [f32; 3],
+    target_mark: [f32; 3],
+) {
+    let axis: [f32; 3] = std::array::from_fn(|index| source_mark[index] - source_background[index]);
+    let axis_length = axis.iter().map(|value| value * value).sum::<f32>();
+    for pixel in pixels.chunks_exact_mut(4) {
+        if pixel[3] == 0 {
+            continue;
+        }
+        let sample = [pixel[0] as f32, pixel[1] as f32, pixel[2] as f32];
+        let projection = (0..3)
+            .map(|index| (sample[index] - source_background[index]) * axis[index])
+            .sum::<f32>()
+            / axis_length;
+        let background_distance = (0..3)
+            .map(|index| (sample[index] - source_background[index]).powi(2))
+            .sum::<f32>();
+        let mark_distance = (0..3)
+            .map(|index| (sample[index] - source_mark[index]).powi(2))
+            .sum::<f32>();
+        if mark_distance < background_distance && projection > 0.0 {
+            let coverage = projection.clamp(0.0, 1.0);
+            for index in 0..3 {
+                pixel[index] = (target_background[index] * (1.0 - coverage)
+                    + target_mark[index] * coverage)
+                    .round() as u8;
+            }
+        } else {
+            for index in 0..3 {
+                pixel[index] = target_background[index] as u8;
+            }
+        }
+    }
 }
 
 const OPEN_SETTINGS_ID: &str = "harry-open-settings";

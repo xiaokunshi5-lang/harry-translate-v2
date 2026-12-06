@@ -9,6 +9,10 @@ import {
   LoaderCircle,
   LogOut,
   Mic2,
+  Minus,
+  PictureInPicture2,
+  Square,
+  X,
   SlidersHorizontal,
   Wifi,
   WifiOff,
@@ -298,6 +302,7 @@ export function SettingsView() {
 
   const needsSetup = config?.needs_setup ?? true;
   const nativeRuntime = isTauriRuntime();
+  const nativeWindowsRuntime = nativeRuntime && /\bWindows\b/i.test(navigator.userAgent);
   const apiKeyMask = config?.api_key_masked || config?.key_mask || "";
   const activeLabel = t((TABS.find((tab) => tab.id === activeTab) ?? TABS[0]).label);
   const mainEngine = config?.engine_states?.main;
@@ -520,8 +525,26 @@ export function SettingsView() {
       className="settings-shell workspace-theme"
       data-appearance={appearance}
       data-theme={theme}
+      data-windows-native={nativeWindowsRuntime}
       style={sidebar.style}
     >
+      {nativeWindowsRuntime ? (
+        <div className="windows-titlebar" aria-label={t("窗口控制")}>
+          <div
+            className="windows-titlebar__drag"
+            onMouseDown={() => void tauriInvoke("settings_window_start_dragging")}
+            onDoubleClick={() => void tauriInvoke("settings_window_toggle_maximize")}
+          >
+            <BrandMark />
+            <span>HARRY Translate</span>
+          </div>
+          <div className="windows-titlebar__actions">
+            <button type="button" aria-label={t("最小化窗口")} title={t("最小化窗口")} onClick={() => void tauriInvoke("settings_window_minimize")}><Minus size={15} /></button>
+            <button type="button" aria-label={t("切换最大化窗口")} title={t("切换最大化窗口")} onClick={() => void tauriInvoke("settings_window_toggle_maximize")}><Square size={13} /></button>
+            <button type="button" className="windows-titlebar__close" aria-label={t("关闭设置窗口")} title={t("关闭设置窗口")} onClick={() => void tauriInvoke("settings_window_close")}><X size={16} /></button>
+          </div>
+        </div>
+      ) : null}
       <aside className="settings-sidebar" id="settings-sidebar" data-sidebar-contrast={sidebarContrast}>
         <div className="settings-brand" aria-label="HARRY Translate">
           <BrandMark />
@@ -629,6 +652,27 @@ export function SettingsView() {
             </div>
           </div>
           <div className="settings-auxiliary-action">
+            {nativeRuntime ? (
+              <button
+                type="button"
+                className="settings-overlay-launch"
+                disabled={overlayBusy}
+                aria-pressed={overlayStatus.visible}
+                onClick={() => {
+                  setAuxiliaryError("");
+                  const command = overlayStatus.visible
+                    ? "overlay_hide_floating_window"
+                    : "overlay_show_floating_window";
+                  void tauriInvoke(command)
+                    .then(() => refreshOverlayStatus())
+                    .catch((requestError) => {
+                      setAuxiliaryError(requestError instanceof Error ? requestError.message : t("无法打开字幕悬浮窗"));
+                    });
+                }}
+              >
+                <PictureInPicture2 size={17} aria-hidden="true" />{t(overlayStatus.visible ? "隐藏字幕悬浮窗" : "打开字幕悬浮窗")}
+              </button>
+            ) : null}
             {nativeRuntime ? (
               <button
                 type="button"

@@ -1,5 +1,12 @@
 // The Chinese source text is the lookup key and the default interface copy.
 export const english = {
+  "窗口控制": "Window controls",
+  "最小化窗口": "Minimize window",
+  "切换最大化窗口": "Maximize or restore window",
+  "关闭设置窗口": "Close settings window",
+  "打开字幕悬浮窗": "Show floating captions",
+  "隐藏字幕悬浮窗": "Hide floating captions",
+  "无法打开字幕悬浮窗": "Could not show floating captions",
   "界面偏好": "Interface preferences",
   "偏好设置": "Preferences",
   "大屏字幕设置": "Caption settings",
